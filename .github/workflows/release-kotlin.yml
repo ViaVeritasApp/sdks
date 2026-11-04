@@ -1,0 +1,39 @@
+# Publishes app.viaveritas:core and app.viaveritas:experiments to Maven Central (the Central Portal) from a release tag
+# (made by release-tag.yml), signed, and released at once. See RELEASING.md for the secrets.
+name: Release Kotlin
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: maven-central
+    defaults:
+      run:
+        working-directory: kotlin
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: What this release is
+        id: release
+        run: node scripts/release.mjs tag-info >> "$GITHUB_OUTPUT"
+        working-directory: .
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Publish ${{ steps.release.outputs.version }}
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew test publishToMavenCentral --no-configuration-cache --console=plain

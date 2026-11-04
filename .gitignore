@@ -1,0 +1,28 @@
+# JS
+node_modules/
+dist/
+build-test/
+*.tgz
+
+# Kotlin / Gradle
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+
+# Swift
+.build/
+.swiftpm/
+*.xcodeproj/xcuserdata/
+DerivedData/
+
+# Flutter / Dart
+.dart_tool/
+pubspec.lock
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# OS
+.DS_Store

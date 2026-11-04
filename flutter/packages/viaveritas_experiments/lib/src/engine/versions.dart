@@ -1,0 +1,54 @@
+final _mainPart = RegExp(r'^\d{1,9}$');
+final _prePart = RegExp(r'^[0-9A-Za-z-]+$');
+final _numeric = RegExp(r'^\d+$');
+
+({List<int> main, List<String> pre})? _parse(String input) {
+  var text = input.trim();
+  if (text.startsWith('v') || text.startsWith('V')) text = text.substring(1);
+  text = text.split('+').first;
+  final dash = text.indexOf('-');
+  final mainText = dash == -1 ? text : text.substring(0, dash);
+  final preText = dash == -1 ? '' : text.substring(dash + 1);
+
+  final parts = mainText.split('.');
+  if (parts.isEmpty || parts.any((it) => !_mainPart.hasMatch(it))) return null;
+  final pre = preText.isEmpty ? <String>[] : preText.split('.');
+  if (pre.any((it) => !_prePart.hasMatch(it))) return null;
+  return (main: parts.map(int.parse).toList(), pre: pre);
+}
+
+/// How two versions compare (-1, 0, 1), semver's way with any number of parts (`2.1` is `2.1.0`) and a leading `v`
+/// allowed; null when either isn't a version.
+int? compareVersions(String a, String b) {
+  final x = _parse(a);
+  final y = _parse(b);
+  if (x == null || y == null) return null;
+
+  final parts = x.main.length > y.main.length ? x.main.length : y.main.length;
+  for (var i = 0; i < parts; i++) {
+    final diff = (i < x.main.length ? x.main[i] : 0) - (i < y.main.length ? y.main[i] : 0);
+    if (diff != 0) return diff.sign;
+  }
+
+  if (x.pre.isEmpty || y.pre.isEmpty) return x.pre.length == y.pre.length ? 0 : (x.pre.isNotEmpty ? -1 : 1);
+  final pres = x.pre.length > y.pre.length ? x.pre.length : y.pre.length;
+  for (var i = 0; i < pres; i++) {
+    if (i >= x.pre.length) return -1;
+    if (i >= y.pre.length) return 1;
+    final p = x.pre[i];
+    final q = y.pre[i];
+    final pn = _numeric.hasMatch(p);
+    final qn = _numeric.hasMatch(q);
+    if (pn && qn) {
+      final diff = BigInt.parse(p).compareTo(BigInt.parse(q));
+      if (diff != 0) return diff.sign;
+    } else if (pn != qn) {
+      return pn ? -1 : 1;
+    } else if (p != q) {
+      return p.compareTo(q) < 0 ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+bool isVersion(String value) => _parse(value) != null;

@@ -1,0 +1,87 @@
+# Builds and tests every SDK, the shared test vectors included, on every push to an environment's branch and every pull
+# request. One job per language.
+name: CI
+
+on:
+  push:
+    branches: [dev, staging, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  js:
+    name: JS / Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    defaults:
+      run:
+        working-directory: js
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: js/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      # What would be published: catches a file left out of `files`.
+      - run: npm pack --dry-run --workspaces
+
+  kotlin:
+    name: Kotlin
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kotlin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew test publishToMavenLocal --console=plain
+
+  swift:
+    name: Swift
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+      # The UIKit lifecycle compiles only for iOS.
+      - run: xcodebuild -scheme ViaVeritas-Package -destination 'generic/platform=iOS Simulator' build
+
+  dart:
+    name: Dart
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - run: dart pub get
+      - run: dart format --set-exit-if-changed .
+      - run: dart analyze --fatal-infos
+      - run: dart test
+        working-directory: flutter/packages/viaveritas_core
+      - run: dart test
+        working-directory: flutter/packages/viaveritas_experiments
+      - name: What would be published
+        run: |
+          for package in viaveritas_core viaveritas_experiments; do
+            (cd "packages/$package" && dart pub publish --dry-run)
+          done

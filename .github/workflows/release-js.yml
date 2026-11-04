@@ -1,0 +1,46 @@
+# Publishes @viaveritas/core, experiments and react to npm from a release tag (made by release-tag.yml): a -dev.N tag
+# under npm's `dev` tag, a -rc.N under `next`, a release under `latest`.
+#
+# npm trusted publishing: no token. Each package names this repository, this workflow and the `npm` environment as its
+# trusted publisher on npmjs.com; npm checks the run's OIDC token (`id-token: write`) and adds provenance by itself.
+name: Release JS
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: What this release is
+        id: release
+        run: node scripts/release.mjs tag-info >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          cache: npm
+          cache-dependency-path: js/package-lock.json
+
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@latest
+
+      - run: npm ci && npm run build && npm test
+        working-directory: js
+
+      # In dependency order, so each finds the one before it published.
+      - name: Publish ${{ steps.release.outputs.version }}
+        working-directory: js
+        run: |
+          for package in core experiments react; do
+            npm publish --workspace "packages/$package" --tag "${{ steps.release.outputs.npm_tag }}"
+          done
