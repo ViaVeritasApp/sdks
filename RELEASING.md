@@ -85,8 +85,13 @@ environment, and adds provenance (the package's page links to the run and the co
    cd .. && git checkout -- .
    ```
 3. On npmjs.com, for each of `@viaveritasapp/sdk` and `@viaveritasapp/react`: Settings › Trusted
-   publishing › GitHub Actions: organization `ViaVeritasApp`, repository `sdks`, workflow `release-js.yml`, environment
-   `npm`. Then Settings › Publishing access: "Require two-factor authentication and disallow tokens".
+   publishing › GitHub Actions: organization `ViaVeritasApp`, repository `sdks` (the name alone), workflow
+   `release-js.yml` (the file name alone, no path), environment `npm`. Then Settings › Publishing access: "Require
+   two-factor authentication and disallow tokens".
+
+   Without it, or with a field that doesn't match the run, the publish signs its provenance and then fails with
+   `404 Not Found - PUT https://registry.npmjs.org/@viaveritasapp%2fsdk`: npm found no publisher it trusts. Fix the
+   settings and re-run the failed `npm` job.
 
 ### Kotlin (`release-kotlin.yml`)
 
@@ -110,18 +115,23 @@ picks a pre-release; an app names one (`@v0.1.0-rc.7`).
 
 Automated publishing (OIDC): no token is stored.
 
-1. A verified publisher `viaveritas.app` on pub.dev (verified through Google Search Console for the domain).
-2. Publish `viaveritas_sdk` once by hand (`dart pub login`), as for npm:
+1. pub.dev takes a new package only from a person (a workflow is refused with "Only users are allowed to upload new
+   packages"), so publish `viaveritas_sdk` once by hand. A version on pub.dev stays for good, so publish one a release
+   tag already holds (its commit is stamped) rather than a bootstrap version:
    ```sh
-   node scripts/release.mjs stamp 0.0.1-bootstrap.0 development
+   dart pub login                      # the Google account that will own the package
+   git checkout v0.1.0-dev.5           # any release tag; the tree is left as it was
    cd flutter && dart pub get
    (cd packages/viaveritas_sdk && dart pub publish)
-   cd .. && git checkout -- .
+   cd .. && git switch -
    ```
-   Then move it to the publisher (Admin › Transfer to publisher).
+2. Optionally, a verified publisher `viaveritas.app` (pub.dev › Create publisher, verified through Google Search
+   Console for the domain), and the package moved to it (Admin › Transfer to publisher). Without one, the package shows
+   the account that published it.
 3. On the package, Admin › Automated publishing › Enable publishing from GitHub Actions: repository
    `ViaVeritasApp/sdks`, tag pattern `v{{version}}`, "Enable publishing from `workflow_dispatch` events" (the release
-   is started that way), and "Require GitHub Actions environment" `pub.dev`.
+   is started that way), and "Require GitHub Actions environment" `pub.dev`. Every release after that publishes by
+   itself.
 
 ## Versions in the code
 
