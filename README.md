@@ -7,14 +7,15 @@ id and one queue of events per app.
 | Language | Package | Install | Import |
 |---|---|---|---|
 | JavaScript / TypeScript (web, Node, React, React Native) | [`@viaveritasapp/sdk`](js/packages/sdk), and [`@viaveritasapp/react`](js/packages/react) for React's hooks | `npm install @viaveritasapp/sdk` | `import {…} from '@viaveritasapp/sdk'` |
-| Kotlin (Android, JVM) | `app.viaveritas:sdk` ([kotlin/](kotlin)) | `implementation("app.viaveritas:sdk:<version>")` | `app.viaveritas.core.*`, `app.viaveritas.experiments.*` |
+| Kotlin (Android, JVM) | `app.viaveritas:sdk` ([kotlin/](kotlin)) | From the GitHub release (see its README) | `app.viaveritas.core.*`, `app.viaveritas.experiments.*` |
 | Swift (iOS, macOS, tvOS, watchOS) | `ViaVeritasSDK` ([swift/](swift)) | Swift Package Manager: `https://github.com/ViaVeritasApp/sdks` | `import ViaVeritasSDK` |
 | Dart (Flutter, servers) | [`viaveritas_sdk`](flutter/packages/viaveritas_sdk) | `dart pub add viaveritas_sdk` | `import 'package:viaveritas_sdk/viaveritas_sdk.dart';` |
+| Go (servers, tools) | `github.com/ViaVeritasApp/sdks/go` ([go/](go)) | `go get github.com/ViaVeritasApp/sdks/go@latest` | `import "github.com/ViaVeritasApp/sdks/go/viaveritas"` |
 
 Every [GitHub release](https://github.com/ViaVeritasApp/sdks/releases) also carries the JS SDK as one minified file
 (`viaveritas.min.js`, for a `<script>` tag) and the Kotlin jar (with a Maven repository zip), and each language's README
 says how to install without its registry: a `<script>` tag, the release's files for Gradle, the repository itself for
-Swift Package Manager and for pub.
+Swift Package Manager, pub and Go.
 
 ## Quick start (JS)
 
@@ -45,6 +46,7 @@ js/                   npm workspaces: packages/sdk (src/core, src/experiments), 
 kotlin/               Gradle: sdk (app.viaveritas:sdk; packages app.viaveritas.core, app.viaveritas.experiments)
 swift/                Sources/ViaVeritasSDK (Core/, Experiments/), Tests/ViaVeritasSDKTests; Package.swift is at the root
 flutter/              a pub workspace: packages/viaveritas_sdk (lib/src/core, lib/src/experiments; pure Dart)
+go/                   a Go module: viaveritas (one package; tagged go/vX beside vX)
 Package.swift         at the root, since Swift Package Manager reads only the root
 scripts/release.mjs   the version a branch releases, stamped into every language
 .github/workflows/    ci.yml (build and test every SDK), release-tag.yml (cut a release), release-*.yml (publish, attach files)
@@ -65,6 +67,7 @@ cd js && npm install && npm run build && npm test            # JS
 cd kotlin && ./gradlew test                                  # Kotlin (JDK 17)
 swift test                                                   # Swift, from the root
 cd flutter && dart pub get && (cd packages/viaveritas_sdk && dart test)
+cd go && go test -race ./...                                # Go
 ```
 
 Every language's tests run the shared test vectors.

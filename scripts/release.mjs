@@ -6,6 +6,8 @@
 //   node scripts/release.mjs stamp <version> <channel>
 //   node scripts/release.mjs tag-info            (release-*.yml)    version=…, channel=…, npm_tag=…, from the tag built
 //
+// The Go module is in go/, so Go reads its versions from tags go/vX (release-tag.yml pushes one beside vX).
+//
 // dev      -> x.y.z-dev.N   channel development (api-dev.)      tag vx.y.z-dev.N   npm tag dev
 // staging  -> x.y.z-rc.N    channel staging     (api-staging.)  tag vx.y.z-rc.N    npm tag next
 // main     -> x.y.z         channel production  (api.)          tag vx.y.z         npm tag latest
@@ -95,7 +97,11 @@ function stamp(next, channel) {
     const log = read(changelog);
     if (!log.startsWith(`## ${next}\n`)) write(changelog, `## ${next}\n\nReleased from the ${channel} channel; see the repository for what it holds.\n\n${log}`);
 
-    console.log(`stamped ${next} (${channel}) into js, kotlin, swift and dart`);
+    // Go: the source itself, since Go builds the module from its tag (go/v<version>) as it is.
+    replaceOnce('go/viaveritas/version.go', /const SDKVersion = "[^"]*"/, `const SDKVersion = "${next}"`);
+    replaceOnce('go/viaveritas/version.go', /const Channel = "[a-z]+"/, `const Channel = "${channel}"`);
+
+    console.log(`stamped ${next} (${channel}) into js, kotlin, swift, dart and go`);
 }
 
 const [command, ...args] = process.argv.slice(2);

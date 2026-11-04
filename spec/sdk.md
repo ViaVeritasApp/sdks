@@ -52,17 +52,17 @@ package). An app installs one package and imports from one place.
 
 ## Naming across languages
 
-| | JS/TS | Kotlin | Swift | Dart |
-|---|---|---|---|---|
-| Package | `@viaveritasapp/sdk` | `app.viaveritas:sdk` | `ViaVeritasSDK` | `viaveritas_sdk` |
-| Import | `from '@viaveritasapp/sdk'` | `app.viaveritas.core.*`, `app.viaveritas.experiments.*` | `import ViaVeritasSDK` | `package:viaveritas_sdk/viaveritas_sdk.dart` |
-| Core | `ViaVeritas` | `ViaVeritas` | `ViaVeritas` | `ViaVeritas` |
-| Client key | `Experiments` | `Experiments` | `Experiments` | `Experiments` |
-| Server key | `LocalExperiments` | `LocalExperiments` | `LocalExperiments` | `LocalExperiments` |
-| Getters | `getBoolean`, `getString`, `getNumber`, `getJson`, `get` | `getBoolean`, `getString`, `getDouble`, `getInt`, `getJson` | `bool`, `string`, `number`, `json` (`default:`) | `getBool`, `getString`, `getDouble`, `getInt`, `getJson` |
-| Values | JSON values | `JsonElement` (kotlinx.serialization) | `JSONValue` | JSON values (`Object?`) |
-| Waiting | `ready()` (Promise) | `ready()` (suspend) | `ready()` (async) | `ready()` (Future) |
-| Platform pieces | `asyncStorage`, `appStateLifecycle` (React Native), browser by itself | a `KeyValueStorage` and a `Lifecycle` (Android: see `kotlin/README.md`) | `UserDefaults` and UIKit by themselves | a `KeyValueStorage` and a `Lifecycle` (Flutter: see the core's README) |
+| | JS/TS | Kotlin | Swift | Dart | Go |
+|---|---|---|---|---|---|
+| Package | `@viaveritasapp/sdk` | `app.viaveritas:sdk` | `ViaVeritasSDK` | `viaveritas_sdk` | `github.com/ViaVeritasApp/sdks/go` |
+| Import | `from '@viaveritasapp/sdk'` | `app.viaveritas.core.*`, `app.viaveritas.experiments.*` | `import ViaVeritasSDK` | `package:viaveritas_sdk/viaveritas_sdk.dart` | `github.com/ViaVeritasApp/sdks/go/viaveritas` |
+| Core | `ViaVeritas` | `ViaVeritas` | `ViaVeritas` | `ViaVeritas` | `Client` (`viaveritas.New`) |
+| Client key | `Experiments` | `Experiments` | `Experiments` | `Experiments` | `Experiments` (`NewExperiments`) |
+| Server key | `LocalExperiments` | `LocalExperiments` | `LocalExperiments` | `LocalExperiments` | `LocalExperiments` (`NewLocalExperiments`) |
+| Getters | `getBoolean`, `getString`, `getNumber`, `getJson`, `get` | `getBoolean`, `getString`, `getDouble`, `getInt`, `getJson` | `bool`, `string`, `number`, `json` (`default:`) | `getBool`, `getString`, `getDouble`, `getInt`, `getJson` | `GetBool`, `GetString`, `GetFloat`, `GetInt`, `GetJSON` (the device first with a server key) |
+| Values | JSON values | `JsonElement` (kotlinx.serialization) | `JSONValue` | JSON values (`Object?`) | `any` as `encoding/json` decodes it (`float64` numbers) |
+| Waiting | `ready()` (Promise) | `ready()` (suspend) | `ready()` (async) | `ready()` (Future) | `Ready(ctx)` (blocks) |
+| Platform pieces | `asyncStorage`, `appStateLifecycle` (React Native), browser by itself | a `KeyValueStorage` and a `Lifecycle` (Android: see `kotlin/README.md`) | `UserDefaults` and UIKit by themselves | a `KeyValueStorage` and a `Lifecycle` (Flutter: see the core's README) | `MemoryStorage` by itself, `FileStorage` for a tool; a `Lifecycle` only if the app has one |
 
 Numbers are compared and turned into text as JavaScript does (`jsString`, `jsNumber` in each core): `5` is `"5"`,
 `" 17 "` is 17, `"0x10"` is 16, `""` is 0. A port that formats or parses numbers its own way buckets differently.
