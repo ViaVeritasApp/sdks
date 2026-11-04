@@ -10,6 +10,38 @@ dependencies {
 }
 ```
 
+### From a GitHub release
+
+Every [release](https://github.com/ViaVeritasApp/sdks/releases) carries the artifact too. The simplest is
+`viaveritas-sdk-<version>-maven.zip`, a Maven repository: unzip it into the project (say `libs/maven`) and Gradle reads it
+as it would Maven Central, dependencies included:
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = uri("libs/maven") }
+    }
+}
+// the module's build.gradle.kts
+dependencies {
+    implementation("app.viaveritas:sdk:<version>")
+}
+```
+
+Or the jar alone, `viaveritas-sdk-<version>.jar`, with its two dependencies named by hand (the versions are in its
+`.pom`):
+
+```kotlin
+dependencies {
+    implementation(files("libs/viaveritas-sdk-<version>.jar"))
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+}
+```
+
 The client is in `app.viaveritas.core`, feature flags, remote config and A/B tests in `app.viaveritas.experiments`:
 
 ```kotlin

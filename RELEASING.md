@@ -20,12 +20,31 @@ releases JS, Kotlin, Swift and Dart at once, with the same version. An app can a
    branch, tags it `v<version>`, pushes the tag, and opens a GitHub release (a pre-release for `-dev` and `-rc`).
    The branches never carry a stamp: in the tree every package is `0.0.0-local` on the production channel.
 2. **The tag is the Swift release**: Swift Package Manager builds the tagged commit as it is.
-3. **The tag starts the other release workflows**, each building, testing and publishing exactly what the tag holds:
-   `release-js.yml` (npm), `release-kotlin.yml` (Maven Central), `release-dart.yml` (pub.dev). Each first checks
-   (`scripts/release.mjs tag-info`) that the tag's commit was stamped with the tag's version, so a tag pushed by hand
-   publishes nothing.
+3. **`release-tag.yml` then starts the other release workflows on the tag** (`gh workflow run … --ref v<version>`), each
+   building, testing and publishing exactly what the tag holds: `release-js.yml` (the minified files, npm),
+   `release-kotlin.yml` (the jars, Maven Central once set up), `release-dart.yml` (pub.dev). Each first checks
+   (`scripts/release.mjs tag-info`) that the tag's commit was stamped with the tag's version, so one run on anything
+   else publishes nothing.
 
-A failed publish can be run again from the Actions tab (Re-run jobs): the tag stays.
+**No token is stored anywhere.** The tag is pushed, and the others started, with the run's own `GITHUB_TOKEN`: a tag
+pushed with it starts no workflow by itself, but a `workflow_dispatch` it sends does. npm and pub.dev trust the run's
+OIDC token, whose ref is the tag.
+
+A failed publish can be run again from the Actions tab (Re-run jobs, or Run workflow with the tag as its ref): the tag
+stays.
+
+## What every release carries
+
+The GitHub release of `v<version>` has, besides the source archives GitHub adds:
+
+| File | What it is |
+|---|---|
+| `viaveritas.min.js` (and `.map`) | The JS SDK as a classic script: every export under the global `ViaVeritasSDK` |
+| `viaveritas.min.mjs` (and `.map`) | The same as an ES module |
+| `viaveritas-sdk-<version>.jar`, `-sources.jar`, `-javadoc.jar`, `.pom` | The Kotlin artifact, as Maven Central would serve it |
+| `viaveritas-sdk-<version>-maven.zip` | All of the Kotlin files as a Maven repository, which Gradle can read with the dependencies |
+
+The minified files are in the npm package too (`dist/`), so jsDelivr and unpkg serve them by version.
 
 ## Cutting a release
 
@@ -42,19 +61,20 @@ A fix to a release goes the same way with the patch bumped.
 
 ### GitHub
 
-- **`RELEASE_TOKEN`** (repository secret): a fine-grained personal access token, or a GitHub App's, with *Contents:
-  read and write* on this repository. `release-tag.yml` pushes the tag with it, because a tag pushed with the workflow's
-  own `GITHUB_TOKEN` starts no other workflow, and nothing would be published.
+- **The workflows on `main`**: GitHub starts a `workflow_dispatch` only for a workflow its default branch has, so the
+  release workflows must be merged into `main` before the first release (then each runs as the tag holds it).
 - **Environments** (Settings › Environments): `npm`, `maven-central` and `pub.dev`, each with deployment tags limited
   to `v*`. Add required reviewers to approve each publish by hand.
 - Push `dev` and `staging` once, made from `main`.
 
 ### npm (`release-js.yml`)
 
-Trusted publishing (OIDC): no token is stored.
+Trusted publishing (OIDC): no token is stored. npm checks that the run is this repository's `release-js.yml` in the `npm`
+environment, and adds provenance (the package's page links to the run and the commit that built it).
 
-1. An npm organization `viaveritas` owning the `@viaveritas` scope, with two-factor authentication required.
-2. A package must exist before it can trust a workflow, so publish each once by hand from a maintainer's machine
+1. An npm organization `viaveritasapp` owning the `@viaveritasapp` scope (npmjs.com › Add Organization, the free plan:
+   public packages), with two-factor authentication required.
+2. npm trusts a workflow only for a package that exists, so publish each once by hand from a maintainer's machine
    (`npm login`), then put the tree back:
    ```sh
    node scripts/release.mjs stamp 0.0.1-bootstrap.0 development
@@ -62,11 +82,14 @@ Trusted publishing (OIDC): no token is stored.
    for p in sdk react; do npm publish --workspace packages/$p --tag bootstrap; done
    cd .. && git checkout -- .
    ```
-3. On npmjs.com, for each of `@viaveritas/sdk` and `@viaveritas/react`: Settings › Trusted
+3. On npmjs.com, for each of `@viaveritasapp/sdk` and `@viaveritasapp/react`: Settings › Trusted
    publishing › GitHub Actions: organization `ViaVeritasApp`, repository `sdks`, workflow `release-js.yml`, environment
    `npm`. Then Settings › Publishing access: "Require two-factor authentication and disallow tokens".
 
 ### Maven Central (`release-kotlin.yml`)
+
+Optional: until the repository variable `MAVEN_CENTRAL` (Settings › Secrets and variables › Actions › Variables) is
+`true`, the job is skipped and a release carries the Kotlin files on GitHub only. To turn it on:
 
 1. An account on the [Central Portal](https://central.sonatype.com) and the namespace `app.viaveritas`, verified with
    the DNS TXT record the portal gives, on `viaveritas.app`.
@@ -75,6 +98,7 @@ Trusted publishing (OIDC): no token is stored.
 3. A GPG key that signs the artifacts, its public part sent to a key server
    (`gpg --keyserver keyserver.ubuntu.com --send-keys <id>`); its private part, ASCII-armoured
    (`gpg --export-secret-keys --armor <id>`), is `SIGNING_KEY`, its passphrase `SIGNING_KEY_PASSWORD`.
+4. The variable `MAVEN_CENTRAL` set to `true`.
 
 One artifact is published, `app.viaveritas:sdk` (the Gradle module `kotlin/sdk`). Releases go out at once
 (`publishToMavenCentral(automaticRelease = true)`). Pre-releases (`-dev.N`, `-rc.N`) are releases on Central too:
@@ -99,13 +123,14 @@ Automated publishing (OIDC): no token is stored.
    ```
    Then move it to the publisher (Admin › Transfer to publisher).
 3. On the package, Admin › Automated publishing › Enable publishing from GitHub Actions: repository
-   `ViaVeritasApp/sdks`, tag pattern `v{{version}}`, and "Require GitHub Actions environment" `pub.dev`.
+   `ViaVeritasApp/sdks`, tag pattern `v{{version}}`, "Enable publishing from `workflow_dispatch` events" (the release
+   is started that way), and "Require GitHub Actions environment" `pub.dev`.
 
 ## Versions in the code
 
 | Language | Where a build's version and channel live |
 |---|---|
-| JS | each `package.json`'s version (and `@viaveritas/react`'s dependency on `@viaveritas/sdk`), `sdk/src/core/version.ts`, `sdk/src/core/environment.ts` |
+| JS | each `package.json`'s version (and `@viaveritasapp/react`'s dependency on `@viaveritasapp/sdk`), `sdk/src/core/version.ts`, `sdk/src/core/environment.ts` |
 | Kotlin | `kotlin/gradle.properties` (`VERSION_NAME`, `viaveritasChannel`), generated into `BuildInfo` at build |
 | Swift | `swift/Sources/ViaVeritasSDK/Core/Environment.swift` (`channel`, `sdkVersion`) |
 | Dart | `viaveritas_sdk/pubspec.yaml`'s version, `viaveritas_sdk/lib/src/core/environment.dart`, `viaveritas_sdk/CHANGELOG.md` |

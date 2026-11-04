@@ -54,8 +54,8 @@ package). An app installs one package and imports from one place.
 
 | | JS/TS | Kotlin | Swift | Dart |
 |---|---|---|---|---|
-| Package | `@viaveritas/sdk` | `app.viaveritas:sdk` | `ViaVeritasSDK` | `viaveritas_sdk` |
-| Import | `from '@viaveritas/sdk'` | `app.viaveritas.core.*`, `app.viaveritas.experiments.*` | `import ViaVeritasSDK` | `package:viaveritas_sdk/viaveritas_sdk.dart` |
+| Package | `@viaveritasapp/sdk` | `app.viaveritas:sdk` | `ViaVeritasSDK` | `viaveritas_sdk` |
+| Import | `from '@viaveritasapp/sdk'` | `app.viaveritas.core.*`, `app.viaveritas.experiments.*` | `import ViaVeritasSDK` | `package:viaveritas_sdk/viaveritas_sdk.dart` |
 | Core | `ViaVeritas` | `ViaVeritas` | `ViaVeritas` | `ViaVeritas` |
 | Client key | `Experiments` | `Experiments` | `Experiments` | `Experiments` |
 | Server key | `LocalExperiments` | `LocalExperiments` | `LocalExperiments` | `LocalExperiments` |

@@ -9,13 +9,28 @@ package reads their values. Pure Dart: it runs in Flutter on every platform, the
 dart pub add viaveritas_sdk
 ```
 
+Or straight from a release's tag in the repository, without pub.dev:
+
+```yaml
+dependencies:
+  viaveritas_sdk:
+    git:
+      url: https://github.com/ViaVeritasApp/sdks
+      path: flutter/packages/viaveritas_sdk
+      tag_pattern: v{{version}}
+    version: ^0.1.0
+```
+
+(`tag_pattern` needs the app's pubspec to require Dart 3.9 or later, `sdk: ^3.9.0`; before it, `ref: v0.1.0` names
+one tag.)
+
 ## The client
 
 ```dart
 import 'package:viaveritas_sdk/viaveritas_sdk.dart';
 
 final client = ViaVeritas(
-  key: 'vvpk_live_…',                              // the app's key, from the portal (Integrations › Apps › Keys)
+  key: 'vvpk_live_…',                              // the app's key, from the portal (Experiments › Apps › Keys)
   attributes: {'app_version': '2.3.0', 'platform': 'android'},
 );
 await client.ready();

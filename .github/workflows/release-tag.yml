@@ -2,8 +2,11 @@
 #
 # Every language is stamped with the version and its channel (the default API), committed on a detached commit that
 # belongs to no branch, and tagged vX: the branches never carry a stamp. The tag is the release: Swift Package Manager
-# reads it as it is, and pushing it starts release-js.yml, release-kotlin.yml and release-dart.yml, which publish what it
-# holds. It is pushed with RELEASE_TOKEN, since a tag pushed with the workflow's own token starts no workflow.
+# reads it as it is. Then release-js.yml, release-kotlin.yml and release-dart.yml are started on the tag, and each
+# publishes what it holds and attaches its files to the GitHub release.
+#
+# No stored token: the run's own GITHUB_TOKEN pushes the tag and starts the others. A tag pushed with it starts no
+# workflow by itself, but a workflow_dispatch it sends does; on the tag's ref, so npm and pub.dev see a tag's run.
 name: Release tag
 
 on:
@@ -13,6 +16,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: release-tag-${{ github.ref }}
@@ -24,7 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          token: ${{ secrets.RELEASE_TOKEN }}
           fetch-depth: 0
 
       - name: What this release is
@@ -50,8 +53,17 @@ jobs:
 
       - name: GitHub release
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${{ steps.release.outputs.tag }}" --verify-tag --generate-notes \
             --title "${{ steps.release.outputs.version }}" \
             ${{ steps.release.outputs.channel != 'production' && '--prerelease' || '' }}
+
+      # Each on the tag's ref: what it publishes is what the tag holds.
+      - name: Start the languages' releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for workflow in release-js.yml release-kotlin.yml release-dart.yml; do
+            gh workflow run "$workflow" --ref "${{ steps.release.outputs.tag }}"
+          done

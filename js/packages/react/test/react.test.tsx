@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {renderToString} from 'react-dom/server';
-import {Experiments, ViaVeritas} from '@viaveritas/sdk';
+import {Experiments, ViaVeritas} from '@viaveritasapp/sdk';
 import {useFeature, ViaVeritasProvider} from '../src/index.js';
 
 const KEY = 'vvpk_live_abcdefghijklmnopqrstuvwxyz012345';

@@ -48,7 +48,7 @@ const SEEN_MAX = 50_000;
  *
  * @example
  * ```ts
- * import {LocalExperiments, ViaVeritas} from '@viaveritas/sdk';
+ * import {LocalExperiments, ViaVeritas} from '@viaveritasapp/sdk';
  *
  * const client = new ViaVeritas({key: process.env.VIAVERITAS_SERVER_KEY!});
  * const flags = new LocalExperiments(client);

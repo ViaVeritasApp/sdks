@@ -1,14 +1,14 @@
-# @viaveritas/react
+# @viaveritasapp/react
 
-React and React Native hooks for ViaVeritas features, on [`@viaveritas/sdk`](../sdk).
+React and React Native hooks for ViaVeritas features, on [`@viaveritasapp/sdk`](../sdk).
 
 ```sh
-npm install @viaveritas/sdk @viaveritas/react
+npm install @viaveritasapp/sdk @viaveritasapp/react
 ```
 
 ```tsx
-import {Experiments, ViaVeritas} from '@viaveritas/sdk';
-import {useFeature, useTrack, ViaVeritasProvider} from '@viaveritas/react';
+import {Experiments, ViaVeritas} from '@viaveritasapp/sdk';
+import {useFeature, useTrack, ViaVeritasProvider} from '@viaveritasapp/react';
 
 const client = new ViaVeritas({key: 'vvpk_live_…'});
 const experiments = new Experiments(client);
@@ -29,6 +29,6 @@ function Checkout() {
 ```
 
 `useEvaluation(key)` says how a value was decided. For React Native, give the client its storage and lifecycle (see
-`@viaveritas/sdk`).
+`@viaveritasapp/sdk`).
 
 MIT. Part of [ViaVeritas's SDKs](https://github.com/ViaVeritasApp/sdks).

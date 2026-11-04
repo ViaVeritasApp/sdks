@@ -6,19 +6,24 @@ id and one queue of events per app.
 
 | Language | Package | Install | Import |
 |---|---|---|---|
-| JavaScript / TypeScript (web, Node, React, React Native) | [`@viaveritas/sdk`](js/packages/sdk), and [`@viaveritas/react`](js/packages/react) for React's hooks | `npm install @viaveritas/sdk` | `import {…} from '@viaveritas/sdk'` |
+| JavaScript / TypeScript (web, Node, React, React Native) | [`@viaveritasapp/sdk`](js/packages/sdk), and [`@viaveritasapp/react`](js/packages/react) for React's hooks | `npm install @viaveritasapp/sdk` | `import {…} from '@viaveritasapp/sdk'` |
 | Kotlin (Android, JVM) | `app.viaveritas:sdk` ([kotlin/](kotlin)) | `implementation("app.viaveritas:sdk:<version>")` | `app.viaveritas.core.*`, `app.viaveritas.experiments.*` |
 | Swift (iOS, macOS, tvOS, watchOS) | `ViaVeritasSDK` ([swift/](swift)) | Swift Package Manager: `https://github.com/ViaVeritasApp/sdks` | `import ViaVeritasSDK` |
 | Dart (Flutter, servers) | [`viaveritas_sdk`](flutter/packages/viaveritas_sdk) | `dart pub add viaveritas_sdk` | `import 'package:viaveritas_sdk/viaveritas_sdk.dart';` |
 
+Every [GitHub release](https://github.com/ViaVeritasApp/sdks/releases) also carries the JS SDK as one minified file
+(`viaveritas.min.js`, for a `<script>` tag) and the Kotlin jar (with a Maven repository zip), and each language's README
+says how to install without its registry: a `<script>` tag, the release's files for Gradle, the repository itself for
+Swift Package Manager and for pub.
+
 ## Quick start (JS)
 
 ```sh
-npm install @viaveritas/sdk
+npm install @viaveritasapp/sdk
 ```
 
 ```ts
-import {Experiments, ViaVeritas} from '@viaveritas/sdk';
+import {Experiments, ViaVeritas} from '@viaveritasapp/sdk';
 
 const client = new ViaVeritas({key: 'vvpk_live_…', attributes: {app_version: '2.3.0'}});
 const flags = new Experiments(client);
@@ -28,7 +33,7 @@ if (flags.getBoolean('new-checkout', false)) showNewCheckout();
 flags.track('purchase', {amount: 24.9});
 ```
 
-Keys come from the app's Keys tab in the ViaVeritas portal (Integrations › Apps). A **client key** (`vvpk_…`) goes in apps
+Keys come from the app's Keys tab in the ViaVeritas portal (Experiments › Apps). A **client key** (`vvpk_…`) goes in apps
 and pages: the API answers only that device's values. A **server key** (`vvsk_…`) stays on servers: it downloads the rules
 and evaluates locally (`LocalExperiments`). Each language's README has the rest.
 
@@ -42,7 +47,7 @@ swift/                Sources/ViaVeritasSDK (Core/, Experiments/), Tests/ViaVeri
 flutter/              a pub workspace: packages/viaveritas_sdk (lib/src/core, lib/src/experiments; pure Dart)
 Package.swift         at the root, since Swift Package Manager reads only the root
 scripts/release.mjs   the version a branch releases, stamped into every language
-.github/workflows/    ci.yml (build and test every SDK), release-tag.yml (cut a release), release-*.yml (publish)
+.github/workflows/    ci.yml (build and test every SDK), release-tag.yml (cut a release), release-*.yml (publish, attach files)
 VERSION               the next release, x.y.z, shared by every language
 RELEASING.md          branches, versions, accounts, and how a release is cut
 ```

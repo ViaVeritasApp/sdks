@@ -1,16 +1,20 @@
 {
-  "name": "@viaveritas/sdk",
+  "name": "@viaveritasapp/sdk",
   "version": "0.0.0-local",
   "description": "ViaVeritas for apps in one package: the app's connection (its key, the device's id, storage, a queue of events), feature flags, remote config and A/B tests.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "unpkg": "./dist/viaveritas.min.js",
+  "jsdelivr": "./dist/viaveritas.min.js",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./viaveritas.min.js": "./dist/viaveritas.min.js",
+    "./viaveritas.min.mjs": "./dist/viaveritas.min.mjs",
     "./package.json": "./package.json"
   },
   "files": [
@@ -19,7 +23,7 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/bundle.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "test": "tsc -p tsconfig.test.json && node --test build-test/test/*.test.js"
   },

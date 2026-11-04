@@ -1,18 +1,59 @@
-# Publishes app.viaveritas:sdk to Maven Central (the Central Portal) from a release tag (made by release-tag.yml), signed,
-# and released at once. See RELEASING.md for the secrets.
+# Releases app.viaveritas:sdk from a release tag, started by release-tag.yml on the tag's ref (or by hand: Run workflow,
+# then the tag as the ref). Two jobs:
+#
+# - files: the artifacts attached to the GitHub release, always: the jar, its sources and javadoc jars and its pom, and
+#   all of them as a Maven repository in one zip, which a project can point Gradle at to get the dependencies too.
+# - maven-central: published to Maven Central (the Central Portal), signed and released at once, only once the
+#   repository variable MAVEN_CENTRAL is `true` (see RELEASING.md for the secrets it then needs).
 name: Release Kotlin
 
 on:
-  push:
-    tags: ['v*']
-
-permissions:
-  contents: read
+  workflow_dispatch:
 
 jobs:
-  publish:
+  files:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: kotlin
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: What this release is
+        id: release
+        run: node scripts/release.mjs tag-info >> "$GITHUB_OUTPUT"
+        working-directory: .
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: ./gradlew test publishAllPublicationsToReleaseRepository --console=plain
+
+      - name: Attach to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+        working-directory: kotlin/sdk/build/release
+        run: |
+          built="app/viaveritas/sdk/$VERSION/sdk-$VERSION"
+          mkdir -p ../assets
+          for suffix in .jar -sources.jar -javadoc.jar .pom; do
+            cp "$built$suffix" "../assets/viaveritas-sdk-$VERSION$suffix"
+          done
+          zip -qr "../assets/viaveritas-sdk-$VERSION-maven.zip" app
+          gh release upload "v$VERSION" --clobber ../assets/*
+
+  maven-central:
+    if: vars.MAVEN_CENTRAL == 'true'
     runs-on: ubuntu-latest
     environment: maven-central
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: kotlin
