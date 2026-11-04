@@ -1,0 +1,45 @@
+{
+  "name": "@viaveritas/react",
+  "version": "0.0.0-local",
+  "description": "React and React Native hooks for ViaVeritas features: a provider, useFeature, useTrack.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "dependencies": {
+    "@viaveritas/sdk": "0.0.0-local"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test build-test/test/*.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ViaVeritasApp/sdks.git",
+    "directory": "js/packages/react"
+  },
+  "homepage": "https://github.com/ViaVeritasApp/sdks/tree/main/js/packages/react#readme",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

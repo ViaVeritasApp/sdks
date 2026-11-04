@@ -1,0 +1,9 @@
+# The Dart workspace: one pure Dart package, so it runs in Flutter (every platform, the web included) and on servers alike.
+name: viaveritas_workspace
+publish_to: none
+environment:
+  sdk: ^3.6.0
+workspace:
+  - packages/viaveritas_sdk
+dev_dependencies:
+  lints: ^6.1.0

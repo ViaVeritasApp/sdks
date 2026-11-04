@@ -1,0 +1,39 @@
+{
+  "name": "@viaveritas/sdk",
+  "version": "0.0.0-local",
+  "description": "ViaVeritas for apps in one package: the app's connection (its key, the device's id, storage, a queue of events), feature flags, remote config and A/B tests.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test build-test/test/*.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ViaVeritasApp/sdks.git",
+    "directory": "js/packages/sdk"
+  },
+  "homepage": "https://github.com/ViaVeritasApp/sdks/tree/main/js/packages/sdk#readme",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
