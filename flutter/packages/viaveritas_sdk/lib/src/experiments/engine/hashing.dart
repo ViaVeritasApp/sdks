@@ -10,6 +10,8 @@ int _imul(int a, int b) {
 int _rotl(int x, int r) => ((x << r) | (x >>> (32 - r))) & 0xffffffff;
 
 /// MurmurHash3 x86 32-bit of the string's UTF-8 bytes, unsigned: the hash every SDK buckets devices with.
+///
+/// Hashes [input] with [seed] (the engine uses 0) to 0 to 4294967295, the same on the VM and on the web.
 int murmur3(String input, [int seed = 0]) {
   const c1 = 0xcc9e2d51;
   const c2 = 0x1b873593;
@@ -53,4 +55,7 @@ int murmur3(String input, [int seed = 0]) {
 const coverageScale = 10000;
 
 /// Where an id falls for a salt, 0 to 9999: in a rollout of coverage `c` when below `c`.
+///
+/// [salt] is the rollout's, experiment's, layer's or holdout's, [id] what the device is bucketed by, as text; the
+/// bucket is `murmur3('salt:id') % 10000`.
 int bucket(String salt, String id) => murmur3('$salt:$id') % coverageScale;

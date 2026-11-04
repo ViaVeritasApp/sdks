@@ -1,6 +1,6 @@
 import Foundation
 
-/// An event as a route takes it.
+/// An event as a route takes it: its fields as JSON, with `timestamp` (ISO 8601) when it carries its own time.
 public typealias QueuedEvent = [String: JSONValue]
 
 /// Events waiting to be sent, per route: batched (500 a request), sent on an interval, when enough wait, and when the

@@ -5,23 +5,35 @@ import 'ruleset.dart';
 
 /// How a feature was decided for a device. An experiment's names the experiment and variant, which the exposure reports.
 class Evaluation {
+  /// Makes an evaluation from its [value] and [reason], and the [ruleId], [experimentId] and [variant] that decided it.
   const Evaluation(this.value, this.reason, {this.ruleId, this.experimentId, this.variant});
 
+  /// The feature's value, any JSON value; null for an `unknown` feature.
   final Object? value;
 
-  /// `unknown`, `override`, `disabled`, `prerequisite`, `force`, `rollout`, `experiment`, `default` or `quota`.
+  /// Why: `unknown` (no such feature), `override` (a test device), `disabled` (the feature is off), `prerequisite`
+  /// (another feature it needs didn't match), `force`, `rollout` or `experiment` (the rule [ruleId] took the device),
+  /// `default` (no rule did), or `quota` (the organization's monthly devices ran out: the default).
   final String reason;
+
+  /// The rule that decided it, for `force`, `rollout` and `experiment`.
   final String? ruleId;
+
+  /// The experiment, for `experiment`.
   final String? experimentId;
+
+  /// The variant's key, for `experiment`.
   final String? variant;
 
-  /// As the API answers it.
+  /// Reads an evaluation as the API answers it (`{value, reason, rule_id?, experiment_id?, variant?}`); null when
+  /// [json] isn't a map with a `reason`.
   static Evaluation? fromJson(Object? json) {
     if (json is! Map || json['reason'] is! String) return null;
     return Evaluation(json['value'], json['reason'] as String,
         ruleId: json['rule_id'] as String?, experimentId: json['experiment_id'] as String?, variant: json['variant'] as String?);
   }
 
+  /// The evaluation as the API answers it: `{value, reason, rule_id?, experiment_id?, variant?}`.
   Map<String, Object?> toJson() => {
         'value': value,
         'reason': reason,
@@ -40,6 +52,12 @@ class Evaluation {
 /// A feature's value for a device: a test device's forced value, else the default while the feature is off or a
 /// prerequisite fails, else the first rule that takes the device, else the default. A feature the ruleset doesn't serve
 /// is `unknown`, null: the app keeps the fallback its code holds.
+///
+/// Evaluates the feature [key] of [ruleset] for the device [context] (its attributes, `device_id` among them). [chain]
+/// holds the features already being evaluated through prerequisites, so a cycle fails; leave it out.
+///
+/// The engine is the API's, ported line for line, and checked against the shared test vectors. `LocalExperiments`
+/// calls it; call it directly only to evaluate a ruleset you hold yourself.
 Evaluation evaluateFeature(Ruleset ruleset, String key, Map<String, Object?> context, [List<String> chain = const []]) {
   final feature = ruleset.features[key] as Map<String, dynamic>?;
   if (feature == null) return const Evaluation(null, 'unknown');
@@ -88,6 +106,10 @@ Evaluation evaluateFeature(Ruleset ruleset, String key, Map<String, Object?> con
 
 /// The variant a device gets, or none when the experiment doesn't take it: held out, outside its layer slice, or above
 /// its traffic. The variant comes from a second hash, so changing the traffic never moves a device to another variant.
+///
+/// [experiment] is a rule's experiment as the ruleset holds it, [id] what the device is bucketed by (its `device_id`,
+/// or the rule's `bucket_by` attribute) as text; [ruleset] gives the holdout. Returns the variant as the ruleset holds
+/// it (`{key, value, weight}`), or null.
 Map<String, dynamic>? assignVariant(Ruleset ruleset, Map<String, dynamic> experiment, String id) {
   final holdout = ruleset.holdout;
   if (holdout != null && bucket(holdout['salt'] as String, id) < (holdout['coverage'] as num)) return null;
@@ -111,6 +133,6 @@ Map<String, dynamic>? assignVariant(Ruleset ruleset, Map<String, dynamic> experi
   return variants.isEmpty ? null : variants.last;
 }
 
-/// Every feature the ruleset serves, for one device.
+/// Every feature the [ruleset] serves, for one device [context]: each feature's evaluation, by key.
 Map<String, Evaluation> evaluateAll(Ruleset ruleset, Map<String, Object?> context) =>
     {for (final key in ruleset.features.keys) key: evaluateFeature(ruleset, key, context)};

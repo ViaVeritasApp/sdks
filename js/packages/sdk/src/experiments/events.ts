@@ -1,13 +1,17 @@
 import type {TAttributes} from '../core/index.js';
 import type {TFeatureValue} from './engine/index.js';
 
-/** Where every event of this package goes. */
+/** Where every experiments event goes. */
 export const EVENTS_ROUTE = 'experiments/v1/events';
 
+/** What a tracked event carries beside its name ({@link Experiments.track}, {@link LocalExperiments.track}). */
 export type TTrackOptions = {
-    /** What a Sum or an Average metric adds up: a price, a duration. */
+    /** What a Sum or an Average metric adds up: a price, a duration. Sent only when it is a finite number. */
     amount?: number;
-    /** Up to 50, each text (≤ 1024 characters), a number, yes or no, or null. */
+    /**
+     * Details of the event: up to 50 (any past them are left out). Each name is 1 to 64 characters and each value text
+     * (up to 1024 characters), a number, yes or no, or null; the API refuses the whole batch over one that isn't.
+     */
     properties?: Record<string, string | number | boolean | null>;
 };
 

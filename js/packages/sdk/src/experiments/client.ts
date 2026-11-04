@@ -5,12 +5,27 @@ import {Listeners} from './listeners.js';
 import {within} from './within.js';
 import {asBoolean, asJson, asNumber, asString, asTypeOf} from './values.js';
 
+/** How often {@link Experiments} reads values again, and how long {@link Experiments.ready} waits. Every field is optional. */
 export interface ExperimentsOptions {
-    /** Values are read again this often while the app is open (ms, 5 minutes); 0 only on `refresh()` and coming back. */
+    /**
+     * Values are read again this often while the app is open (ms); 0 reads them only on start, on
+     * {@link Experiments.refresh}, on coming back to the screen and when the user or the attributes change.
+     *
+     * @defaultValue `300_000` (5 minutes)
+     */
     refreshInterval?: number;
-    /** Coming back to the screen reads them again when they are older than this (ms, a minute). */
+    /**
+     * Coming back to the screen reads the values again when they are older than this (ms).
+     *
+     * @defaultValue `60_000` (a minute)
+     */
     foregroundAfter?: number;
-    /** `ready()` waits at most this long for the first read (ms, 3 s), then resolves with what was kept. */
+    /**
+     * {@link Experiments.ready} waits at most this long for the first read (ms), then resolves with the values kept
+     * from last time.
+     *
+     * @defaultValue `3_000` (3 s)
+     */
     readyTimeout?: number;
 }
 
@@ -21,6 +36,27 @@ type TKept = {device_id: string; version: string | null; features: Record<string
  * Feature values for this device, with a client key: the API evaluates the rules and answers only this device's values
  * (never the rules, nor anyone else's), kept on the device so the next start reads them at once, even offline. Read with
  * a typed getter and a fallback; reading a value an experiment gave reports the exposure, once per variant.
+ *
+ * On start, the values kept from the last run (when they were this device's) are served at once, then read from the
+ * API. They are read again every `refreshInterval` (5 minutes), when the app comes back to the screen and they are over
+ * `foregroundAfter` (a minute) old, when the user or the attributes change, and on {@link Experiments.refresh}. A read
+ * that fails keeps the values held, and nothing it does throws.
+ *
+ * Use it in apps and pages; on a server, with a server key, use {@link LocalExperiments}.
+ *
+ * @example
+ * ```ts
+ * import {Experiments, ViaVeritas} from '@viaveritas/sdk';
+ *
+ * const client = new ViaVeritas({key: 'vvpk_live_…', attributes: {app_version: '2.3.0'}});
+ * const flags = new Experiments(client);
+ * await flags.ready(); // the first read, or 3 s with the values kept
+ *
+ * if (flags.getBoolean('new-checkout', false)) showNewCheckout();
+ * const label = flags.getString('button-label', 'Buy');
+ * flags.onChange((keys) => render());
+ * flags.track('purchase', {amount: 24.9});
+ * ```
  */
 export class Experiments {
     private features: Record<string, TEvaluation> = {};
@@ -34,7 +70,19 @@ export class Experiments {
     private readonly starting: Promise<void>;
     private readonly options: Required<ExperimentsOptions>;
 
-    constructor(readonly client: ViaVeritas, options: ExperimentsOptions = {}) {
+    /**
+     * Starts reading the device's values: the kept ones first, then the API's. Nothing waits for it;
+     * {@link Experiments.ready} does.
+     *
+     * @param client - The app's connection, made with a client key (`vvpk_…`).
+     * @param options - How often values are read again, and how long `ready()` waits.
+     * @throws Error when the client's key is a server key: a server evaluates with {@link LocalExperiments}.
+     */
+    constructor(
+        /** The app's connection this reads through, and whose events it queues. */
+        readonly client: ViaVeritas,
+        options: ExperimentsOptions = {},
+    ) {
         if (client.keyKind !== 'client') throw new Error('ViaVeritas: `Experiments` takes a client key (`vvpk_…`); a server key evaluates with `LocalExperiments`');
         this.options = {refreshInterval: 5 * 60_000, foregroundAfter: 60_000, readyTimeout: 3_000, ...options};
         this.listeners = new Listeners(client.logger);
@@ -53,12 +101,30 @@ export class Experiments {
         await this.refresh();
     }
 
-    /** Resolves once the values are read from the API, or after `readyTimeout` with those kept from last time. */
+    /**
+     * Waits for the first read from the API, at most `readyTimeout` (3 s).
+     *
+     * Calling it is optional: the getters answer at once, with the values kept from last time or the fallback. Wait for
+     * it before reading a value that must not change on screen (a first page's layout).
+     *
+     * @returns A promise that resolves once the values are read, or after the timeout with those kept; it never rejects,
+     * even when the read fails.
+     * @example
+     * ```ts
+     * await flags.ready();
+     * render(flags.getString('home-layout', 'grid'));
+     * ```
+     */
     ready(): Promise<void> {
         return within(this.starting, this.options.readyTimeout);
     }
 
-    /** Reads the values again now; on failure the ones held stay. */
+    /**
+     * Reads the values again now, without waiting for the interval. A call made while a read is under way shares it.
+     *
+     * @returns A promise that resolves once the read is done; it never rejects. On failure the values held stay, and the
+     * failure is logged.
+     */
     refresh(): Promise<void> {
         if (this.loading) return this.loading;
         this.loading = this.load().finally(() => (this.loading = null));
@@ -96,22 +162,38 @@ export class Experiments {
         this.listeners.emit(changed);
     }
 
-    /** How a feature was decided for this device, without reporting an exposure; undefined before its first read. */
+    /**
+     * How a feature was decided for this device, without reporting an exposure: for debugging, or to show which
+     * variant a device is in.
+     *
+     * `reason` says why: `override` (a test device), `disabled` (the feature is off), `prerequisite` (another feature
+     * it needs didn't match), `force`, `rollout` or `experiment` (the rule `rule_id` took the device), `default` (no rule
+     * did), `quota` (the organization's monthly devices ran out: the default), or `unknown` (no such feature). An
+     * experiment's also names `experiment_id` and `variant`.
+     *
+     * @param key - The feature's key.
+     * @returns The evaluation, or undefined before the first read, or for a key the API didn't answer.
+     * @see {@link Experiments.all}
+     */
     evaluation(key: string): TEvaluation | undefined {
         return this.features[key];
     }
 
-    /** Every value held, without reporting exposures. */
+    /**
+     * Every value held, by feature key, without reporting exposures.
+     *
+     * @returns A new object; empty before the first read.
+     */
     all(): Record<string, TFeatureValue | null> {
         return Object.fromEntries(Object.entries(this.features).map(([key, it]) => [key, it.value]));
     }
 
-    /** The ruleset version the values came from; null before the first read. */
+    /** The version of the app's rules the values came from; null before the first read. */
     get rulesetVersion() {
         return this.version;
     }
 
-    /** Goes up each time a value changes. */
+    /** A number that goes up each time any value changes: what a UI library's store compares (`useSyncExternalStore`). */
     get revision() {
         return this.listeners.revision;
     }
@@ -128,44 +210,153 @@ export class Experiments {
         return evaluation?.value;
     }
 
+    /**
+     * A feature's value for this device as yes or no: a feature flag.
+     *
+     * Answers at once from the values held, never waiting for the API. When the value came from an experiment, the
+     * first read of each variant reports an exposure (what the experiment's results count); reading it again doesn't.
+     *
+     * @param key - The feature's key, as the portal shows it.
+     * @param fallback - What to answer when the value is missing (before the first read, an unknown key, null) or isn't
+     * a boolean.
+     * @returns The feature's value, or `fallback`.
+     * @example
+     * ```ts
+     * if (flags.getBoolean('new-checkout', false)) showNewCheckout();
+     * ```
+     * @see {@link Experiments.evaluation} to read how it was decided without reporting anything.
+     */
     getBoolean(key: string, fallback: boolean): boolean {
         return asBoolean(this.read(key), fallback);
     }
 
+    /**
+     * A feature's value for this device as text: remote config, a variant's label.
+     *
+     * Answers at once from the values held; an experiment's value reports its exposure once per variant, as
+     * {@link Experiments.getBoolean} does.
+     *
+     * @param key - The feature's key.
+     * @param fallback - What to answer when the value is missing, null, or isn't text.
+     * @returns The feature's value, or `fallback`.
+     * @example
+     * ```ts
+     * button.textContent = flags.getString('button-label', 'Buy');
+     * ```
+     */
     getString(key: string, fallback: string): string {
         return asString(this.read(key), fallback);
     }
 
+    /**
+     * A feature's value for this device as a number: a limit, a price, a delay.
+     *
+     * Answers at once from the values held; an experiment's value reports its exposure once per variant, as
+     * {@link Experiments.getBoolean} does.
+     *
+     * @param key - The feature's key.
+     * @param fallback - What to answer when the value is missing, null, or isn't a finite number.
+     * @returns The feature's value, or `fallback`.
+     * @example
+     * ```ts
+     * const freeShippingFrom = flags.getNumber('free-shipping-from', 50);
+     * ```
+     */
     getNumber(key: string, fallback: number): number {
         return asNumber(this.read(key), fallback);
     }
 
+    /**
+     * A feature's value for this device as any JSON value: an object, a list, or a scalar.
+     *
+     * The value isn't checked against `T`: whatever JSON the feature holds is answered as it is. Answers at once from the
+     * values held; an experiment's value reports its exposure once per variant, as {@link Experiments.getBoolean} does.
+     *
+     * @typeParam T - The shape the app expects.
+     * @param key - The feature's key.
+     * @param fallback - What to answer when the value is missing or null.
+     * @returns The feature's value, or `fallback`.
+     * @example
+     * ```ts
+     * const onboarding = flags.getJson('onboarding', {steps: 3, skippable: true});
+     * ```
+     */
     getJson<T extends TFeatureValue>(key: string, fallback: T): T {
         return asJson(this.read(key), fallback);
     }
 
-    /** By the fallback's type. */
+    /**
+     * A feature's value read as the fallback's type: {@link Experiments.getBoolean} for a boolean fallback,
+     * {@link Experiments.getString} for text, {@link Experiments.getNumber} for a number, and
+     * {@link Experiments.getJson} for anything else. What `useFeature` reads with.
+     *
+     * @typeParam T - The fallback's type, and the answer's.
+     * @param key - The feature's key.
+     * @param fallback - What to answer when the value is missing or of another type.
+     * @returns The feature's value, or `fallback`.
+     */
     get<T extends TFeatureValue>(key: string, fallback: T): T {
         return asTypeOf(this.read(key), fallback);
     }
 
-    /** Called with the keys whose values changed. */
+    /**
+     * Listens for values changing: after a read from the API, or the values kept from last time being restored.
+     *
+     * @param listener - Called with the keys whose values (or how they were decided) changed; what it throws is logged.
+     * @returns A function that stops listening.
+     * @example
+     * ```ts
+     * const stop = flags.onChange((keys) => {
+     *     if (keys.includes('button-label')) render();
+     * });
+     * ```
+     */
     onChange(listener: (changed: string[]) => void) {
         return this.listeners.add(listener);
     }
 
-    /** An event the app's metrics count (`purchase`, with its amount). */
+    /**
+     * Records an event the app's metrics count (`purchase`, `signup`), sent with the next batch.
+     *
+     * The event carries the device's id, the user's id, the time, and the device's `platform`, `app_version`,
+     * `os_version`, `language` and `country` (never the app's own attributes).
+     *
+     * @param name - The event's name, 1 to 128 characters, as the experiment's metrics name it.
+     * @param options - `amount`, what Sum and Average metrics add up (only a finite number is sent); `properties`, the
+     * first 50 of them sent.
+     * @throws Error when `name` is empty or longer than 128 characters.
+     * @example
+     * ```ts
+     * flags.track('purchase', {amount: 24.9, properties: {sku: 'A-1'}});
+     * ```
+     */
     track(name: string, options?: TTrackOptions) {
         this.client.enqueue(EVENTS_ROUTE, {...trackEvent(name, options), ...eventDevice(this.client.attributes)});
     }
 
-    /** Who uses the device from now on: the values are read again for them, and the API is told. */
+    /**
+     * Sets who uses the device from now on, and tells the API: the values are read again for them, and an `identify`
+     * event links the device to the user.
+     *
+     * Call it when a user signs in, and with null when they sign out (the values are read again; no event is sent).
+     *
+     * @param userId - The signed-in user's id, or null.
+     * @example
+     * ```ts
+     * flags.identify(user.id); // on sign-in
+     * flags.identify(null);    // on sign-out
+     * ```
+     * @see {@link ViaVeritas.setUserId}, which sets the user without the event.
+     */
     identify(userId: string | null) {
         this.client.setUserId(userId);
         if (userId) this.client.enqueue(EVENTS_ROUTE, {type: 'identify', user_id: userId, ...eventDevice(this.client.attributes)});
     }
 
-    /** Stops reading values; the client goes on (`client.close()` sends what waits). */
+    /**
+     * Stops reading values: the interval, and listening to the client. The values held still answer, and the client
+     * goes on ({@link ViaVeritas.close} sends what waits).
+     */
     close() {
         if (this.timer) clearInterval(this.timer);
         this.timer = null;

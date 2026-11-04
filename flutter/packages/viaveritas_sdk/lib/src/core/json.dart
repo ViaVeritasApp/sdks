@@ -1,6 +1,9 @@
 import 'dart:convert';
 
-/// JavaScript's `String(number)`, so an id or a value reads the same as on the API: `5`, not `5.0`.
+/// JavaScript's `String(number)`, so an id or a value reads the same as on the API: `5`, not `5.0`. Every number the
+/// engine turns into text goes through it.
+///
+/// Gives the text JavaScript would give for [number]: `5`, `0.1`, `1e+21`, `NaN`, `-Infinity`.
 String jsString(num number) {
   if (number is int) return number.toString();
   final value = number.toDouble();
@@ -21,6 +24,9 @@ String jsString(num number) {
 final _decimal = RegExp(r'^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$');
 
 /// JavaScript's `Number(text)` for what rules compare: trimmed, hex, binary and octal read, an empty text 0, anything else NaN.
+/// Every text the engine reads as a number goes through it.
+///
+/// Gives the number JavaScript would read from [text]: `' 17 '` is 17, `'0x10'` 16, `''` 0, `'abc'` NaN.
 double jsNumber(String text) {
   final trimmed = text.trim();
   if (trimmed.isEmpty) return 0;
@@ -34,6 +40,9 @@ double jsNumber(String text) {
 }
 
 /// JSON with object keys sorted: how two values are compared (a prerequisite's, a vector's).
+///
+/// Gives [value]'s JSON text, the same for two values that are equal whatever their keys' order, numbers written as
+/// JavaScript writes them.
 String canonicalJson(Object? value) {
   if (value == null) return 'null';
   if (value is bool) return value.toString();

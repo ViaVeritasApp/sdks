@@ -1,12 +1,26 @@
 /// How a feature was decided for a device. An experiment's names the experiment and variant, which the exposure reports.
 public struct Evaluation: Equatable, Sendable {
+    /// The feature's value; nil for an `unknown` feature.
     public let value: JSONValue?
-    /// `unknown`, `override`, `disabled`, `prerequisite`, `force`, `rollout`, `experiment`, `default` or `quota`.
+    /// Why: `unknown` (no such feature), `override` (a test device), `disabled` (the feature is off), `prerequisite`
+    /// (another feature it needs didn't match), `force`, `rollout` or `experiment` (the rule ``ruleId`` took the
+    /// device), `default` (no rule did), or `quota` (the organization's monthly devices ran out: the default).
     public let reason: String
+    /// The rule that decided it, for `force`, `rollout` and `experiment`.
     public let ruleId: String?
+    /// The experiment, for `experiment`.
     public let experimentId: String?
+    /// The variant's key, for `experiment`.
     public let variant: String?
 
+    /// Makes an evaluation.
+    ///
+    /// - Parameters:
+    ///   - value: The feature's value.
+    ///   - reason: Why it is that value.
+    ///   - ruleId: The rule that decided it, if any.
+    ///   - experimentId: The experiment, if any.
+    ///   - variant: The variant's key, if any.
     public init(value: JSONValue?, reason: String, ruleId: String? = nil, experimentId: String? = nil, variant: String? = nil) {
         self.value = value
         self.reason = reason
@@ -15,12 +29,16 @@ public struct Evaluation: Equatable, Sendable {
         self.variant = variant
     }
 
-    /// As the API answers it.
+    /// Reads an evaluation as the API answers it.
+    ///
+    /// - Parameter json: `{value, reason, rule_id?, experiment_id?, variant?}`.
+    /// - Returns: nil when `json` isn't an object with a `reason`.
     public init?(json: JSONValue) {
         guard let object = json.objectValue, let reason = object["reason"]?.stringValue else { return nil }
         self.init(value: object["value"], reason: reason, ruleId: object["rule_id"]?.stringValue, experimentId: object["experiment_id"]?.stringValue, variant: object["variant"]?.stringValue)
     }
 
+    /// The evaluation as the API answers it: `{value, reason, rule_id?, experiment_id?, variant?}`.
     public var json: JSONValue {
         var object: [String: JSONValue] = ["value": value ?? .null, "reason": .string(reason)]
         if let ruleId { object["rule_id"] = .string(ruleId) }
@@ -33,6 +51,16 @@ public struct Evaluation: Equatable, Sendable {
 /// A feature's value for a device: a test device's forced value, else the default while the feature is off or a
 /// prerequisite fails, else the first rule that takes the device, else the default. A feature the ruleset doesn't serve
 /// is `unknown`, nil: the app keeps the fallback its code holds.
+///
+/// The engine is the API's, ported line for line, and checked against the shared test vectors. ``LocalExperiments``
+/// calls it; call it directly only to evaluate a ruleset you hold yourself.
+///
+/// - Parameters:
+///   - ruleset: The app's rules.
+///   - key: The feature's key.
+///   - context: The device's attributes, `device_id` among them.
+///   - chain: The features already being evaluated, through prerequisites (a cycle fails); leave it out.
+/// - Returns: How the feature is decided for the device.
 public func evaluateFeature(_ ruleset: Ruleset, _ key: String, _ context: [String: JSONValue], chain: [String] = []) -> Evaluation {
     guard let feature = ruleset.features[key] else { return Evaluation(value: nil, reason: "unknown") }
 
@@ -75,6 +103,12 @@ public func evaluateFeature(_ ruleset: Ruleset, _ key: String, _ context: [Strin
 
 /// The variant a device gets, or none when the experiment doesn't take it: held out, outside its layer slice, or above
 /// its traffic. The variant comes from a second hash, so changing the traffic never moves a device to another variant.
+///
+/// - Parameters:
+///   - ruleset: The app's rules, for their holdout.
+///   - experiment: The experiment.
+///   - id: What the device is bucketed by (its `device_id`, or the rule's `bucket_by` attribute), as text.
+/// - Returns: The variant, or nil when the experiment doesn't take the device.
 public func assignVariant(_ ruleset: Ruleset, _ experiment: Ruleset.Experiment, _ id: String) -> (key: String, value: JSONValue, weight: Int)? {
     if let holdout = ruleset.holdout, bucket(holdout.salt, id) < holdout.coverage { return nil }
 
@@ -95,6 +129,11 @@ public func assignVariant(_ ruleset: Ruleset, _ experiment: Ruleset.Experiment, 
 }
 
 /// Every feature the ruleset serves, for one device.
+///
+/// - Parameters:
+///   - ruleset: The app's rules.
+///   - context: The device's attributes, `device_id` among them.
+/// - Returns: Each feature's evaluation, by key.
 public func evaluateAll(_ ruleset: Ruleset, _ context: [String: JSONValue]) -> [String: Evaluation] {
     Dictionary(uniqueKeysWithValues: ruleset.features.keys.map { ($0, evaluateFeature(ruleset, $0, context)) })
 }

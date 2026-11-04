@@ -16,7 +16,7 @@ releases JS, Kotlin, Swift and Dart at once, with the same version. An app can a
 1. **`release-tag.yml`** runs on every push to `dev` and `staging`, and by hand on `main` (Actions › Release tag › Run
    workflow, branch `main`). It works out the version (`scripts/release.mjs version`), stamps it and its channel into
    every language (`scripts/release.mjs stamp`: the JS packages, `kotlin/gradle.properties`, Swift's
-   `Environment.swift`, the Dart pubspecs and `environment.dart`), commits that on a detached commit that belongs to no
+   `Environment.swift`, the Dart pubspec, `environment.dart` and CHANGELOG), commits that on a detached commit that belongs to no
    branch, tags it `v<version>`, pushes the tag, and opens a GitHub release (a pre-release for `-dev` and `-rc`).
    The branches never carry a stamp: in the tree every package is `0.0.0-local` on the production channel.
 2. **The tag is the Swift release**: Swift Package Manager builds the tagged commit as it is.
@@ -59,10 +59,10 @@ Trusted publishing (OIDC): no token is stored.
    ```sh
    node scripts/release.mjs stamp 0.0.1-bootstrap.0 development
    cd js && npm ci && npm run build
-   for p in core experiments react; do npm publish --workspace packages/$p --tag bootstrap; done
+   for p in sdk react; do npm publish --workspace packages/$p --tag bootstrap; done
    cd .. && git checkout -- .
    ```
-3. On npmjs.com, for each of `@viaveritas/core`, `@viaveritas/experiments`, `@viaveritas/react`: Settings › Trusted
+3. On npmjs.com, for each of `@viaveritas/sdk` and `@viaveritas/react`: Settings › Trusted
    publishing › GitHub Actions: organization `ViaVeritasApp`, repository `sdks`, workflow `release-js.yml`, environment
    `npm`. Then Settings › Publishing access: "Require two-factor authentication and disallow tokens".
 
@@ -76,8 +76,9 @@ Trusted publishing (OIDC): no token is stored.
    (`gpg --keyserver keyserver.ubuntu.com --send-keys <id>`); its private part, ASCII-armoured
    (`gpg --export-secret-keys --armor <id>`), is `SIGNING_KEY`, its passphrase `SIGNING_KEY_PASSWORD`.
 
-Releases go out at once (`publishToMavenCentral(automaticRelease = true)`). Pre-releases (`-dev.N`, `-rc.N`) are
-releases on Central too: permanent and public, as every version there is.
+One artifact is published, `app.viaveritas:sdk` (the Gradle module `kotlin/sdk`). Releases go out at once
+(`publishToMavenCentral(automaticRelease = true)`). Pre-releases (`-dev.N`, `-rc.N`) are releases on Central too:
+permanent and public, as every version there is.
 
 ### Swift Package Manager
 
@@ -89,25 +90,25 @@ Nothing to set up: the tags are the releases. Swift Package Manager offers pre-r
 Automated publishing (OIDC): no token is stored.
 
 1. A verified publisher `viaveritas.app` on pub.dev (verified through Google Search Console for the domain).
-2. Publish each package once by hand (`dart pub login`), as for npm:
+2. Publish `viaveritas_sdk` once by hand (`dart pub login`), as for npm:
    ```sh
    node scripts/release.mjs stamp 0.0.1-bootstrap.0 development
    cd flutter && dart pub get
-   (cd packages/viaveritas_core && dart pub publish) && (cd packages/viaveritas_experiments && dart pub publish)
+   (cd packages/viaveritas_sdk && dart pub publish)
    cd .. && git checkout -- .
    ```
-   Then move each to the publisher (Admin › Transfer to publisher).
-3. For each package, Admin › Automated publishing › Enable publishing from GitHub Actions: repository
+   Then move it to the publisher (Admin › Transfer to publisher).
+3. On the package, Admin › Automated publishing › Enable publishing from GitHub Actions: repository
    `ViaVeritasApp/sdks`, tag pattern `v{{version}}`, and "Require GitHub Actions environment" `pub.dev`.
 
 ## Versions in the code
 
 | Language | Where a build's version and channel live |
 |---|---|
-| JS | each `package.json`'s version (and the packages' dependencies on one another), `core/src/version.ts`, `core/src/environment.ts` |
+| JS | each `package.json`'s version (and `@viaveritas/react`'s dependency on `@viaveritas/sdk`), `sdk/src/core/version.ts`, `sdk/src/core/environment.ts` |
 | Kotlin | `kotlin/gradle.properties` (`VERSION_NAME`, `viaveritasChannel`), generated into `BuildInfo` at build |
-| Swift | `swift/Sources/ViaVeritasCore/Environment.swift` (`channel`, `sdkVersion`) |
-| Dart | each `pubspec.yaml`'s version (and the experiments' constraint on the core), `viaveritas_core/lib/src/environment.dart`, the CHANGELOGs |
+| Swift | `swift/Sources/ViaVeritasSDK/Core/Environment.swift` (`channel`, `sdkVersion`) |
+| Dart | `viaveritas_sdk/pubspec.yaml`'s version, `viaveritas_sdk/lib/src/core/environment.dart`, `viaveritas_sdk/CHANGELOG.md` |
 
 A new place that holds the version or the channel gets its line in `scripts/release.mjs stamp`, which fails when a
 pattern doesn't match exactly once.

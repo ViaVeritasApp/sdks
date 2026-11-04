@@ -23,7 +23,13 @@ private func parse(_ input: String) -> Version? {
 }
 
 /// How two versions compare (-1, 0, 1), semver's way with any number of parts (`2.1` is `2.1.0`) and a leading `v`
-/// allowed; nil when either isn't a version.
+/// allowed; nil when either isn't a version. Build metadata (`+…`) is ignored, and pre-releases come before their
+/// release (`2.0.0-rc.1` < `2.0.0`).
+///
+/// - Parameters:
+///   - a: A version.
+///   - b: Another version.
+/// - Returns: -1 when `a` comes first, 0 when they are equal, 1 when `b` comes first; nil when either isn't a version.
 public func compareVersions(_ a: String, _ b: String) -> Int? {
     guard let x = parse(a), let y = parse(b) else { return nil }
     for i in 0..<max(x.main.count, y.main.count) {
@@ -48,4 +54,8 @@ public func compareVersions(_ a: String, _ b: String) -> Int? {
     return 0
 }
 
+/// Whether `value` reads as a version, as ``compareVersions(_:_:)`` reads it.
+///
+/// - Parameter value: Any text.
+/// - Returns: True for `2`, `2.1.0`, `v2.1.0-beta.3+build.7`; false for `2.x` or `latest`.
 public func isVersion(_ value: String) -> Bool { parse(value) != nil }

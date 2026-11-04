@@ -1,24 +1,36 @@
 /**
- * A refusal from the API: its status, its `message_code` (`app.key-invalid`, `auth.insufficient-perk`…), and how long it
- * asked to wait (`Retry-After`, in ms) when it was throttled.
+ * A refusal from the API, or the network failing: its status, its `message_code` (`app.key-invalid`,
+ * `auth.insufficient-perk`…), and how long it asked to wait when it was throttled.
+ *
+ * Only {@link ViaVeritas.request} throws it. Features catch it, log it and keep the values they hold.
  */
 export class ViaVeritasError extends Error {
+    /**
+     * @param message - The API's `message`, or what went wrong (`network: …`, `HTTP 502`).
+     * @param status - The HTTP status, or 0 when no answer came (the network, a timeout).
+     * @param code - The API's `message_code`, when it sent one.
+     * @param retryAfter - How long to wait before trying again (ms), from `Retry-After`.
+     */
     constructor(
         message: string,
+        /** The HTTP status, or 0 when no answer came (the network, a timeout). */
         readonly status: number,
+        /** The API's `message_code` (`app.key-invalid`, `app.key-restricted`, `auth.insufficient-perk`…), or null. */
         readonly code: string | null,
+        /** How long the API asked to wait (ms), from `Retry-After`; null when it didn't. */
         readonly retryAfter: number | null,
     ) {
         super(message);
         this.name = 'ViaVeritasError';
     }
 
-    /** Worth sending again later: the network, a throttle, a timeout or the server's own failure. A refusal isn't. */
+    /** Whether it is worth sending again later: the network, a throttle (429), a timeout (408) or the server's own failure (5xx). A refusal isn't. */
     get retryable() {
         return this.status === 0 || this.status === 408 || this.status === 429 || this.status >= 500;
     }
 }
 
+/** What {@link ViaVeritas.request} resolves with: the status, the body parsed as JSON (null for a `304` or an empty body), and the `ETag`. */
 export type THttpResponse<T> = {status: number; body: T | null; etag: string | null};
 
 export type THttpRequest = {

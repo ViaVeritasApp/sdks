@@ -18,7 +18,10 @@ final _numeric = RegExp(r'^\d+$');
 }
 
 /// How two versions compare (-1, 0, 1), semver's way with any number of parts (`2.1` is `2.1.0`) and a leading `v`
-/// allowed; null when either isn't a version.
+/// allowed; null when either isn't a version. Build metadata (`+…`) is ignored, and pre-releases come before their
+/// release (`2.0.0-rc.1` < `2.0.0`).
+///
+/// Gives -1 when [a] comes first, 0 when they are equal, and 1 when [b] comes first.
 int? compareVersions(String a, String b) {
   final x = _parse(a);
   final y = _parse(b);
@@ -51,4 +54,6 @@ int? compareVersions(String a, String b) {
   return 0;
 }
 
+/// Whether [value] reads as a version, as [compareVersions] reads it: true for `2`, `2.1.0`, `v2.1.0-beta.3+build.7`;
+/// false for `2.x` or `latest`.
 bool isVersion(String value) => _parse(value) != null;

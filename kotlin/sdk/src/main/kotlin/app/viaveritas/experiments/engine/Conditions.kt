@@ -57,6 +57,12 @@ private fun equals(type: String, actual: Scalar, expected: JsonElement?) = compa
 /**
  * Whether the context is in the node's audience. A comparison with an attribute the device didn't send never holds
  * (`neq` included); `exists` is how to ask for one, and `not` for its absence.
+ *
+ * @param node A condition, a segment test, or a group (`all`, `any`, `not`), as JSON; null matches everyone.
+ * @param context The device's attributes.
+ * @param ruleset The app's rules, for the attributes' types and the segments.
+ * @param depth How deep [node] sits; leave it out. Deeper than 8 levels matches no one.
+ * @return Whether the device is in the audience.
  */
 public fun matches(node: JsonElement?, context: Map<String, JsonElement>, ruleset: Ruleset, depth: Int = 0): Boolean {
     if (node == null || node is kotlinx.serialization.json.JsonNull) return true

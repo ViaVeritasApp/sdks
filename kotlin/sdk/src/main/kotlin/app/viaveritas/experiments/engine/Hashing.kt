@@ -1,6 +1,12 @@
 package app.viaveritas.experiments.engine
 
-/** MurmurHash3 x86 32-bit of the string's UTF-8 bytes, unsigned: the hash every SDK buckets devices with. */
+/**
+ * MurmurHash3 x86 32-bit of the string's UTF-8 bytes, unsigned: the hash every SDK buckets devices with.
+ *
+ * @param input The text to hash.
+ * @param seed The hash's seed; the engine uses 0.
+ * @return The hash, 0 to 4294967295 (a [Long], since it is unsigned).
+ */
 public fun murmur3(input: String, seed: Int = 0): Long {
     val c1 = 0xcc9e2d51.toInt()
     val c2 = 0x1b873593
@@ -45,5 +51,11 @@ public fun murmur3(input: String, seed: Int = 0): Long {
 /** How rollouts are counted: hundredths of a percent, as buckets of 0–9999. */
 public const val COVERAGE_SCALE: Int = 10_000
 
-/** Where an id falls for a salt, 0 to 9999: in a rollout of coverage `c` when below `c`. */
+/**
+ * Where an id falls for a salt, 0 to 9999: in a rollout of coverage `c` when below `c`.
+ *
+ * @param salt The rollout's, experiment's, layer's or holdout's salt.
+ * @param id What the device is bucketed by, as text.
+ * @return `murmur3("salt:id") % 10000`.
+ */
 public fun bucket(salt: String, id: String): Int = (murmur3("$salt:$id") % COVERAGE_SCALE).toInt()

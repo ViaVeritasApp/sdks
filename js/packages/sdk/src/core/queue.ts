@@ -2,7 +2,7 @@ import type {KeyValueStorage} from './storage.js';
 import {ViaVeritasError} from './http.js';
 import type {Logger} from './logger.js';
 
-/** An event as a route takes it: whatever fields it has, JSON. */
+/** An event as a route takes it: whatever fields it has, as JSON, with `timestamp` (ISO 8601) when it carries its own time. */
 export type TQueuedEvent = Record<string, unknown> & {timestamp?: string};
 
 const MAX_BATCH = 500;

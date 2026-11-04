@@ -10,7 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Where every event of this module goes. */
+/** Where every experiments event goes. */
 internal const val EVENTS_ROUTE = "experiments/v1/events"
 
 /** The device's description an event carries, only as the API's event takes it: any other field refuses the batch. */

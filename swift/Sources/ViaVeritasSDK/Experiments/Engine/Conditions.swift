@@ -42,6 +42,13 @@ private func equals(_ type: String, _ actual: JSONValue, _ expected: JSONValue?)
 
 /// Whether the context is in the node's audience. A comparison with an attribute the device didn't send never holds
 /// (`neq` included); `exists` is how to ask for one, and `not` for its absence.
+///
+/// - Parameters:
+///   - node: A condition, a segment test, or a group (`all`, `any`, `not`), as JSON; nil or `.null` matches everyone.
+///   - context: The device's attributes.
+///   - ruleset: The app's rules, for the attributes' types and the segments.
+///   - depth: How deep `node` sits; leave it out. Deeper than 8 levels matches no one.
+/// - Returns: Whether the device is in the audience.
 public func matches(_ node: JSONValue?, _ context: [String: JSONValue], _ ruleset: Ruleset, depth: Int = 0) -> Bool {
     guard let node, node != .null else { return true }
     if depth > 8 { return false }

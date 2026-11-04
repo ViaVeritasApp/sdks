@@ -10,16 +10,29 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** How a feature was decided for a device. An experiment's names the experiment and variant, which the exposure reports. */
+/**
+ * How a feature was decided for a device. An experiment's names the experiment and variant, which the exposure reports.
+ *
+ * @property value The feature's value; null for an `unknown` feature.
+ * @property reason Why: `unknown` (no such feature), `override` (a test device), `disabled` (the feature is off),
+ * `prerequisite` (another feature it needs didn't match), `force`, `rollout` or `experiment` (the rule [ruleId] took
+ * the device), `default` (no rule did), or `quota` (the organization's monthly devices ran out: the default).
+ * @property ruleId The rule that decided it, for `force`, `rollout` and `experiment`.
+ * @property experimentId The experiment, for `experiment`.
+ * @property variant The variant's key, for `experiment`.
+ */
 public data class Evaluation(
     val value: JsonElement?,
-    /** `unknown`, `override`, `disabled`, `prerequisite`, `force`, `rollout`, `experiment`, `default` or `quota`. */
     val reason: String,
     val ruleId: String? = null,
     val experimentId: String? = null,
     val variant: String? = null,
 ) {
-    /** As the API answers it. */
+    /**
+     * The evaluation as the API answers it.
+     *
+     * @return `{value, reason, rule_id?, experiment_id?, variant?}`.
+     */
     public fun toJson(): JsonObject = JsonObject(buildMap {
         put("value", value ?: JsonNull)
         put("reason", JsonPrimitive(reason))
@@ -29,6 +42,12 @@ public data class Evaluation(
     })
 
     public companion object {
+        /**
+         * Reads an evaluation as the API answers it.
+         *
+         * @param json `{value, reason, rule_id?, experiment_id?, variant?}`.
+         * @return The evaluation, or null when [json] isn't an object with a `reason`.
+         */
         public fun fromJson(json: JsonElement?): Evaluation? {
             val obj = json as? JsonObject ?: return null
             return Evaluation(obj["value"], obj["reason"].textOrNull ?: return null, obj["rule_id"].textOrNull, obj["experiment_id"].textOrNull, obj["variant"].textOrNull)
@@ -40,6 +59,15 @@ public data class Evaluation(
  * A feature's value for a device: a test device's forced value, else the default while the feature is off or a
  * prerequisite fails, else the first rule that takes the device, else the default. A feature the ruleset doesn't serve
  * is `unknown`, null: the app keeps the fallback its code holds.
+ *
+ * The engine is the API's, ported line for line, and checked against the shared test vectors.
+ * [app.viaveritas.experiments.LocalExperiments] calls it; call it directly only to evaluate a ruleset you hold yourself.
+ *
+ * @param ruleset The app's rules.
+ * @param key The feature's key.
+ * @param context The device's attributes, `device_id` among them.
+ * @param chain The features already being evaluated, through prerequisites (a cycle fails); leave it out.
+ * @return How the feature is decided for the device.
  */
 public fun evaluateFeature(ruleset: Ruleset, key: String, context: Map<String, JsonElement>, chain: List<String> = emptyList()): Evaluation {
     val feature = ruleset.features[key] ?: return Evaluation(null, "unknown")
@@ -82,6 +110,11 @@ public fun evaluateFeature(ruleset: Ruleset, key: String, context: Map<String, J
 /**
  * The variant a device gets, or none when the experiment doesn't take it: held out, outside its layer slice, or above
  * its traffic. The variant comes from a second hash, so changing the traffic never moves a device to another variant.
+ *
+ * @param ruleset The app's rules, for their holdout.
+ * @param experiment The experiment.
+ * @param id What the device is bucketed by (its `device_id`, or the rule's `bucket_by` attribute), as text.
+ * @return The variant, or null when the experiment doesn't take the device.
  */
 public fun assignVariant(ruleset: Ruleset, experiment: Ruleset.Experiment, id: String): Ruleset.Variant? {
     ruleset.holdout?.let { if (bucket(it.salt, id) < it.coverage) return null }
@@ -103,6 +136,12 @@ public fun assignVariant(ruleset: Ruleset, experiment: Ruleset.Experiment, id: S
     return experiment.variants.lastOrNull()
 }
 
-/** Every feature the ruleset serves, for one device. */
+/**
+ * Every feature the ruleset serves, for one device.
+ *
+ * @param ruleset The app's rules.
+ * @param context The device's attributes, `device_id` among them.
+ * @return Each feature's evaluation, by key.
+ */
 public fun evaluateAll(ruleset: Ruleset, context: Map<String, JsonElement>): Map<String, Evaluation> =
     ruleset.features.keys.associateWith { evaluateFeature(ruleset, it, context) }

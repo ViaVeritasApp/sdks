@@ -1,4 +1,9 @@
 /// MurmurHash3 x86 32-bit of the string's UTF-8 bytes, unsigned: the hash every SDK buckets devices with.
+///
+/// - Parameters:
+///   - input: The text to hash.
+///   - seed: The hash's seed; the engine uses 0.
+/// - Returns: The hash.
 public func murmur3(_ input: String, seed: UInt32 = 0) -> UInt32 {
     let c1: UInt32 = 0xcc9e_2d51
     let c2: UInt32 = 0x1b87_3593
@@ -44,6 +49,11 @@ public func murmur3(_ input: String, seed: UInt32 = 0) -> UInt32 {
 public let coverageScale = 10_000
 
 /// Where an id falls for a salt, 0 to 9999: in a rollout of coverage `c` when below `c`.
+///
+/// - Parameters:
+///   - salt: The rollout's, experiment's, layer's or holdout's salt.
+///   - id: What the device is bucketed by, as text.
+/// - Returns: `murmur3("salt:id") % 10000`.
 public func bucket(_ salt: String, _ id: String) -> Int {
     Int(murmur3("\(salt):\(id)") % UInt32(coverageScale))
 }

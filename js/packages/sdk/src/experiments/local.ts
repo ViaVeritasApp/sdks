@@ -5,14 +5,30 @@ import {Listeners} from './listeners.js';
 import {within} from './within.js';
 import {asBoolean, asJson, asNumber, asString, asTypeOf} from './values.js';
 
+/** How often {@link LocalExperiments} asks for the rules again, and how long {@link LocalExperiments.ready} waits. Every field is optional. */
 export interface LocalExperimentsOptions {
-    /** The ruleset is asked for again this often (ms, 30 s); answered 304 while it hasn't changed. */
+    /**
+     * The ruleset is asked for again this often (ms), answered `304` while it hasn't changed; 0 asks only on start and
+     * on {@link LocalExperiments.refresh}.
+     *
+     * @defaultValue `30_000` (30 s)
+     */
     refreshInterval?: number;
-    /** `ready()` waits at most this long for the first download (ms, 5 s). */
+    /**
+     * {@link LocalExperiments.ready} waits at most this long for the first download (ms).
+     *
+     * @defaultValue `5_000` (5 s)
+     */
     readyTimeout?: number;
 }
 
-/** A device a server evaluates for: its id, and what describes it. */
+/**
+ * A device a server evaluates for: its id, and every attribute the rules may read.
+ *
+ * Nothing is filled in for it: not the client's own attributes, not the API's `platform` or `country`. Give each device
+ * what its rules target: `device_id` (required: what buckets it and counts it), `user_id`, `platform`, `country`,
+ * `language`, `app_version`, `os_version` and the app's own.
+ */
 export type TDeviceContext = TAttributes & {device_id: string};
 
 type TConfigResponse = {version: string; ruleset: TRuleset};
@@ -24,6 +40,24 @@ const SEEN_MAX = 50_000;
  * Feature values evaluated on a server, with a server key: the app's whole ruleset is downloaded (`ETag`, 304 while
  * unchanged) and every device evaluated here, with the same engine and test vectors as the API. Each device evaluated is
  * told to the API once a day (an `identify` event), which is how a server's devices count toward the month's.
+ *
+ * Every call takes the device it is for ({@link TDeviceContext}), so one instance serves every device. Reading a value
+ * counts the device (one `identify` event per device a UTC day) and reports an experiment's exposure once per device,
+ * feature, experiment and variant. Before the first download every getter answers its fallback. Never ship a server key
+ * in an app.
+ *
+ * @example
+ * ```ts
+ * import {LocalExperiments, ViaVeritas} from '@viaveritas/sdk';
+ *
+ * const client = new ViaVeritas({key: process.env.VIAVERITAS_SERVER_KEY!});
+ * const flags = new LocalExperiments(client);
+ * await flags.ready();
+ *
+ * const device = {device_id: request.deviceId, user_id: user.id, country: 'GR', plan: user.plan};
+ * if (flags.getBoolean('new-checkout', false, device)) renderNewCheckout();
+ * flags.track(device, 'purchase', {amount: 24.9});
+ * ```
  */
 export class LocalExperiments {
     private ruleset: TRuleset | null = null;
@@ -37,7 +71,18 @@ export class LocalExperiments {
     private readonly starting: Promise<void>;
     private readonly options: Required<LocalExperimentsOptions>;
 
-    constructor(readonly client: ViaVeritas, options: LocalExperimentsOptions = {}) {
+    /**
+     * Starts downloading the app's rules. Nothing waits for it; {@link LocalExperiments.ready} does.
+     *
+     * @param client - The app's connection, made with a server key (`vvsk_…`).
+     * @param options - How often the rules are asked for again, and how long `ready()` waits.
+     * @throws Error when the client's key is a client key: an app or a page reads its values with {@link Experiments}.
+     */
+    constructor(
+        /** The app's connection this downloads through, and whose events it queues. */
+        readonly client: ViaVeritas,
+        options: LocalExperimentsOptions = {},
+    ) {
         if (client.keyKind !== 'server') throw new Error('ViaVeritas: `LocalExperiments` takes a server key (`vvsk_…`); never ship one in an app');
         this.options = {refreshInterval: 30_000, readyTimeout: 5_000, ...options};
         this.listeners = new Listeners(client.logger);
@@ -53,11 +98,30 @@ export class LocalExperiments {
         await this.refresh();
     }
 
+    /**
+     * Waits for the first download of the rules, at most `readyTimeout` (5 s). Until it lands, every getter answers its
+     * fallback, so wait for it before serving.
+     *
+     * @returns A promise that resolves once the rules are held, or after the timeout; it never rejects, even when the
+     * download fails.
+     * @example
+     * ```ts
+     * const flags = new LocalExperiments(client);
+     * await flags.ready();
+     * server.listen(8080);
+     * ```
+     */
     ready(): Promise<void> {
         return within(this.starting, this.options.readyTimeout);
     }
 
-    /** Asks for the ruleset again now; on failure, or a format this SDK doesn't know, the one held stays. */
+    /**
+     * Asks for the rules again now, without waiting for the interval. A call made while a download is under way shares
+     * it.
+     *
+     * @returns A promise that resolves once done; it never rejects. On failure, or a ruleset format this SDK doesn't know,
+     * the rules held stay.
+     */
     refresh(): Promise<void> {
         if (this.loading) return this.loading;
         this.loading = this.load().finally(() => (this.loading = null));
@@ -80,16 +144,24 @@ export class LocalExperiments {
         }
     }
 
-    /** The ruleset held, and its version (null before the first download). */
+    /** The rules held and their version; null before the first download. */
     get current() {
         return this.ruleset ? {version: this.version!, ruleset: this.ruleset} : null;
     }
 
+    /** A number that goes up each time new rules arrive. */
     get revision() {
         return this.listeners.revision;
     }
 
-    /** How a feature is decided for a device, without reporting anything; `unknown` before the ruleset is held. */
+    /**
+     * How a feature is decided for a device, without counting the device or reporting an exposure: for debugging, or to
+     * show which variant a device is in. See {@link Experiments.evaluation} for what each `reason` means.
+     *
+     * @param key - The feature's key.
+     * @param context - The device.
+     * @returns The evaluation; `{value: null, reason: 'unknown'}` before the rules are held or for an unknown key.
+     */
     evaluate(key: string, context: TDeviceContext): TEvaluation {
         if (!this.ruleset) return {value: null, reason: 'unknown'};
         return evaluateFeature(this.ruleset, key, context);
@@ -126,36 +198,110 @@ export class LocalExperiments {
         return {device_id: context.device_id, ...(typeof user === 'string' && user ? {user_id: user} : {}), ...eventDevice(context)};
     }
 
+    /**
+     * A feature's value for a device as yes or no: a feature flag, evaluated here with the rules held.
+     *
+     * Reading counts the device (an `identify` event the first time it is seen each UTC day) and, when the value came
+     * from an experiment, reports the exposure once per device, feature, experiment and variant.
+     *
+     * @param key - The feature's key, as the portal shows it.
+     * @param fallback - What to answer when the value is missing (before the first download, an unknown key, null) or
+     * isn't a boolean.
+     * @param context - The device it is for.
+     * @returns The feature's value, or `fallback`.
+     * @example
+     * ```ts
+     * if (flags.getBoolean('new-checkout', false, {device_id: deviceId, country: 'GR'})) renderNewCheckout();
+     * ```
+     * @see {@link LocalExperiments.evaluate} to read how it was decided without counting anything.
+     */
     getBoolean(key: string, fallback: boolean, context: TDeviceContext): boolean {
         return asBoolean(this.read(key, context), fallback);
     }
 
+    /**
+     * A feature's value for a device as text. Counts the device and reports an experiment's exposure as
+     * {@link LocalExperiments.getBoolean} does.
+     *
+     * @param key - The feature's key.
+     * @param fallback - What to answer when the value is missing, null, or isn't text.
+     * @param context - The device it is for.
+     * @returns The feature's value, or `fallback`.
+     */
     getString(key: string, fallback: string, context: TDeviceContext): string {
         return asString(this.read(key, context), fallback);
     }
 
+    /**
+     * A feature's value for a device as a number. Counts the device and reports an experiment's exposure as
+     * {@link LocalExperiments.getBoolean} does.
+     *
+     * @param key - The feature's key.
+     * @param fallback - What to answer when the value is missing, null, or isn't a finite number.
+     * @param context - The device it is for.
+     * @returns The feature's value, or `fallback`.
+     */
     getNumber(key: string, fallback: number, context: TDeviceContext): number {
         return asNumber(this.read(key, context), fallback);
     }
 
+    /**
+     * A feature's value for a device as any JSON value, not checked against `T`. Counts the device and reports an
+     * experiment's exposure as {@link LocalExperiments.getBoolean} does.
+     *
+     * @typeParam T - The shape the server expects.
+     * @param key - The feature's key.
+     * @param fallback - What to answer when the value is missing or null.
+     * @param context - The device it is for.
+     * @returns The feature's value, or `fallback`.
+     */
     getJson<T extends TFeatureValue>(key: string, fallback: T, context: TDeviceContext): T {
         return asJson(this.read(key, context), fallback);
     }
 
+    /**
+     * A feature's value for a device, read as the fallback's type (as {@link Experiments.get} does). Counts the device
+     * and reports an experiment's exposure as {@link LocalExperiments.getBoolean} does.
+     *
+     * @typeParam T - The fallback's type, and the answer's.
+     * @param key - The feature's key.
+     * @param fallback - What to answer when the value is missing or of another type.
+     * @param context - The device it is for.
+     * @returns The feature's value, or `fallback`.
+     */
     get<T extends TFeatureValue>(key: string, fallback: T, context: TDeviceContext): T {
         return asTypeOf(this.read(key, context), fallback);
     }
 
-    /** Called with every feature's key when a new ruleset arrives. */
+    /**
+     * Listens for new rules arriving.
+     *
+     * @param listener - Called with every feature's key, those before and after, since any device's value may have
+     * changed; what it throws is logged.
+     * @returns A function that stops listening.
+     */
     onChange(listener: (changed: string[]) => void) {
         return this.listeners.add(listener);
     }
 
-    /** An event of a device that the app's metrics count. */
+    /**
+     * Records an event of a device that the app's metrics count (`purchase`, `signup`), sent with the next batch.
+     *
+     * @param context - The device it happened on; its `device_id`, `user_id`, `platform`, `app_version`, `os_version`,
+     * `language` and `country` go with the event.
+     * @param name - The event's name, 1 to 128 characters, as the experiment's metrics name it.
+     * @param options - `amount`, what Sum and Average metrics add up; `properties`, the first 50 of them sent.
+     * @throws Error when `name` is empty or longer than 128 characters.
+     * @example
+     * ```ts
+     * flags.track({device_id: deviceId, user_id: user.id}, 'purchase', {amount: 24.9});
+     * ```
+     */
     track(context: TDeviceContext, name: string, options?: TTrackOptions) {
         this.client.enqueue(EVENTS_ROUTE, {...trackEvent(name, options), ...this.device(context)});
     }
 
+    /** Stops asking for the rules again. The rules held still answer; {@link ViaVeritas.close} sends the events that wait. */
     close() {
         if (this.timer) clearInterval(this.timer);
         this.timer = null;

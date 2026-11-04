@@ -1,12 +1,12 @@
 # ViaVeritas for Swift
 
-`ViaVeritasCore` and `ViaVeritasExperiments`, products of the Swift package at the repository's root (iOS 15, macOS 12,
-tvOS 15, watchOS 8). No dependencies: Foundation and URLSession.
+`ViaVeritasSDK`, the one product of the Swift package at the repository's root, the core and every feature in one module
+(iOS 15, macOS 12, tvOS 15, watchOS 8). No dependencies: Foundation and URLSession.
 
 ```swift
 .package(url: "https://github.com/ViaVeritasApp/sdks", from: "0.1.0"),
 // a target's dependencies:
-.product(name: "ViaVeritasExperiments", package: "sdks"),
+.product(name: "ViaVeritasSDK", package: "sdks"),
 ```
 
 Pre-releases are tags too: `exact: "0.1.0-rc.7"` (talking to `api-staging.`), `exact: "0.1.0-dev.42"` (`api-dev.`).
@@ -14,8 +14,7 @@ Pre-releases are tags too: `exact: "0.1.0-rc.7"` (talking to `api-staging.`), `e
 ## In an app (client key)
 
 ```swift
-import ViaVeritasCore
-import ViaVeritasExperiments
+import ViaVeritasSDK
 
 let client = try ViaVeritas(key: "vvpk_live_…")
 let flags = try Experiments(client: client)

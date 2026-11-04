@@ -3,6 +3,10 @@ import 'ruleset.dart';
 import 'versions.dart';
 
 /// An attribute as its type reads it; null when missing, empty, or not of that type.
+///
+/// [type] is the attribute's type in the ruleset (`string`, `number`, `boolean` or `version`) and [raw] the context's
+/// value: a number is read from text as JavaScript reads it, `'true'` and `'false'` as booleans, anything to text for
+/// `string` and `version`.
 Object? attributeValue(String? type, Object? raw) {
   if (raw == null || raw == '') return null;
   switch (type) {
@@ -51,6 +55,10 @@ bool _equals(String type, Object actual, Object? expected) => _compare(type, act
 
 /// Whether the context is in the node's audience. A comparison with an attribute the device didn't send never holds
 /// (`neq` included); `exists` is how to ask for one, and `not` for its absence.
+///
+/// [node] is a condition, a segment test, or a group (`all`, `any`, `not`), as JSON; null matches everyone. [context]
+/// holds the device's attributes, and [ruleset] the attributes' types and the segments. [depth] is how deep [node]
+/// sits (leave it out); deeper than 8 levels matches no one.
 bool matches(Object? node, Map<String, Object?> context, Ruleset ruleset, [int depth = 0]) {
   if (node == null) return true;
   if (depth > 8) return false;

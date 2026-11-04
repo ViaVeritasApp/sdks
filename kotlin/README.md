@@ -1,12 +1,21 @@
 # ViaVeritas for Kotlin
 
-`app.viaveritas:core` and `app.viaveritas:experiments` on Maven Central: Kotlin/JVM, Java 11 bytecode, so they run on
-Android and on servers. Their dependencies are kotlinx.serialization (JSON values are `JsonElement`) and kotlinx.coroutines.
+`app.viaveritas:sdk` on Maven Central, the core and every feature in one artifact: Kotlin/JVM, Java 11 bytecode, so it
+runs on Android and on servers. Its dependencies are kotlinx.serialization (JSON values are `JsonElement`) and
+kotlinx.coroutines.
 
 ```kotlin
 dependencies {
-    implementation("app.viaveritas:experiments:<version>")
+    implementation("app.viaveritas:sdk:<version>")
 }
+```
+
+The client is in `app.viaveritas.core`, feature flags, remote config and A/B tests in `app.viaveritas.experiments`:
+
+```kotlin
+import app.viaveritas.core.ViaVeritas
+import app.viaveritas.core.ViaVeritasOptions
+import app.viaveritas.experiments.Experiments
 ```
 
 ## In an app (client key)

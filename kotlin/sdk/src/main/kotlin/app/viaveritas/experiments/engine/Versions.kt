@@ -23,7 +23,12 @@ private fun parse(input: String): Version? {
 
 /**
  * How two versions compare (-1, 0, 1), semver's way with any number of parts (`2.1` is `2.1.0`) and a leading `v`
- * allowed; null when either isn't a version.
+ * allowed; null when either isn't a version. Build metadata (`+…`) is ignored, and pre-releases come before their
+ * release (`2.0.0-rc.1` < `2.0.0`).
+ *
+ * @param a A version.
+ * @param b Another version.
+ * @return -1 when [a] comes first, 0 when they are equal, 1 when [b] comes first; null when either isn't a version.
  */
 public fun compareVersions(a: String, b: String): Int? {
     val x = parse(a) ?: return null
@@ -50,4 +55,10 @@ public fun compareVersions(a: String, b: String): Int? {
     return 0
 }
 
+/**
+ * Whether [value] reads as a version, as [compareVersions] reads it.
+ *
+ * @param value Any text.
+ * @return True for `2`, `2.1.0`, `v2.1.0-beta.3+build.7`; false for `2.x` or `latest`.
+ */
 public fun isVersion(value: String): Boolean = parse(value) != null

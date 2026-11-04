@@ -1,8 +1,8 @@
 # How an SDK behaves
 
-Every language's SDK is a **core** (one app's connection: key, device id, storage, events) and a package per ViaVeritas
-feature on top of it (`experiments` first; later ones join beside it on the same core). An app installs only the packages
-it uses.
+Every language's SDK is one package: a **core** (one app's connection: key, device id, storage, events) and each
+ViaVeritas feature on top of it (`experiments` first; later ones join beside it, on the same core and in the same
+package). An app installs one package and imports from one place.
 
 ## Core
 
@@ -14,7 +14,7 @@ it uses.
   device never share state. Storage failing never fails the SDK: memory takes over.
 - **Attributes**: what describes the device to rules; the SDK fills what it knows (`platform`, `language`, and on native
   platforms `os_version` and `app_version`), the app's own override them. Setting the user or attributes notifies the
-  feature packages, which read their values again.
+  features, which read their values again.
 - **Events**: queued per route, each stamped with the device id, user id and time unless it carries its own; sent in
   batches of at most 500, every 10 s, when 50 wait, and when the app goes to the background (with keepalive on the web);
   kept in storage (at most 1000 per route, none older than 7 days) so a closed app sends them on its next start. A batch
@@ -54,8 +54,9 @@ it uses.
 
 | | JS/TS | Kotlin | Swift | Dart |
 |---|---|---|---|---|
-| Core | `@viaveritas/core` `ViaVeritas` | `app.viaveritas:core` `ViaVeritas` | `ViaVeritasCore` `ViaVeritas` | `viaveritas_core` `ViaVeritas` |
-| Experiments | `@viaveritas/experiments` | `app.viaveritas:experiments` | `ViaVeritasExperiments` | `viaveritas_experiments` |
+| Package | `@viaveritas/sdk` | `app.viaveritas:sdk` | `ViaVeritasSDK` | `viaveritas_sdk` |
+| Import | `from '@viaveritas/sdk'` | `app.viaveritas.core.*`, `app.viaveritas.experiments.*` | `import ViaVeritasSDK` | `package:viaveritas_sdk/viaveritas_sdk.dart` |
+| Core | `ViaVeritas` | `ViaVeritas` | `ViaVeritas` | `ViaVeritas` |
 | Client key | `Experiments` | `Experiments` | `Experiments` | `Experiments` |
 | Server key | `LocalExperiments` | `LocalExperiments` | `LocalExperiments` | `LocalExperiments` |
 | Getters | `getBoolean`, `getString`, `getNumber`, `getJson`, `get` | `getBoolean`, `getString`, `getDouble`, `getInt`, `getJson` | `bool`, `string`, `number`, `json` (`default:`) | `getBool`, `getString`, `getDouble`, `getInt`, `getJson` |

@@ -1,6 +1,6 @@
 import 'engine/evaluate.dart';
 
-/// Where every event of this package goes.
+/// Where every experiments event goes.
 const eventsRoute = 'experiments/v1/events';
 
 /// The device's description an event carries, only as the API's event takes it: any other field refuses the batch.

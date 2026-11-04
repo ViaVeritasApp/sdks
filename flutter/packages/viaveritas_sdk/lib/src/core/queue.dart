@@ -5,7 +5,7 @@ import 'dart:math';
 import 'http.dart';
 import 'platform.dart';
 
-/// An event as a route takes it.
+/// An event as a route takes it: its fields as JSON, with `timestamp` (ISO 8601) when it carries its own time.
 typedef QueuedEvent = Map<String, Object?>;
 
 /// Events waiting to be sent, per route: batched (500 a request), sent on an interval, when enough wait, and when the
