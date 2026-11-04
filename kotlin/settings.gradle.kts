@@ -12,4 +12,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "viaveritas"
-include(":core", ":experiments")
+include(":sdk")

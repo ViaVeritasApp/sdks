@@ -1,6 +1,6 @@
-# Publishes viaveritas_core and viaveritas_experiments to pub.dev from a release tag (made by release-tag.yml).
+# Publishes viaveritas_sdk to pub.dev from a release tag (made by release-tag.yml).
 #
-# pub.dev automated publishing: no token. Each package allows publishing from this repository with the tag pattern
+# pub.dev automated publishing: no token. The package allows publishing from this repository with the tag pattern
 # `v{{version}}` and the `pub.dev` environment; setup-dart hands pub the run's OIDC token (`id-token: write`).
 name: Release Dart
 
@@ -33,13 +33,8 @@ jobs:
 
       - run: dart pub get
       - run: dart test
-        working-directory: flutter/packages/viaveritas_core
-      - run: dart test
-        working-directory: flutter/packages/viaveritas_experiments
+        working-directory: flutter/packages/viaveritas_sdk
 
-      # In dependency order: the experiments' constraint names the core just published.
       - name: Publish ${{ steps.release.outputs.version }}
-        run: |
-          for package in viaveritas_core viaveritas_experiments; do
-            (cd "packages/$package" && dart pub publish --force)
-          done
+        run: dart pub publish --force
+        working-directory: flutter/packages/viaveritas_sdk

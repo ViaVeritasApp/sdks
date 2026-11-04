@@ -5,8 +5,7 @@
   "license": "MIT",
   "type": "module",
   "workspaces": [
-    "packages/core",
-    "packages/experiments",
+    "packages/sdk",
     "packages/react"
   ],
   "scripts": {

@@ -1,5 +1,5 @@
-# Publishes app.viaveritas:core and app.viaveritas:experiments to Maven Central (the Central Portal) from a release tag
-# (made by release-tag.yml), signed, and released at once. See RELEASING.md for the secrets.
+# Publishes app.viaveritas:sdk to Maven Central (the Central Portal) from a release tag (made by release-tag.yml), signed,
+# and released at once. See RELEASING.md for the secrets.
 name: Release Kotlin
 
 on:

@@ -17,8 +17,7 @@ import {fileURLToPath} from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CHANNELS = ['development', 'staging', 'production'];
 const NPM_TAGS = {development: 'dev', staging: 'next', production: 'latest'};
-const JS_PACKAGES = ['core', 'experiments', 'react'];
-const DART_PACKAGES = ['viaveritas_core', 'viaveritas_experiments'];
+const JS_PACKAGES = ['sdk', 'react'];
 
 function fail(message) {
     console.error(`release: ${message}`);
@@ -60,7 +59,7 @@ function tagInfo() {
     if (!ref.startsWith('refs/tags/v')) fail(`not a release tag: "${ref}"`);
     const tagged = ref.slice('refs/tags/v'.length);
     const channel = /-dev\.\d+$/.test(tagged) ? 'development' : /-rc\.\d+$/.test(tagged) ? 'staging' : /^\d+\.\d+\.\d+$/.test(tagged) ? 'production' : fail(`"${tagged}" isn't a release version`);
-    const stamped = JSON.parse(read('js/packages/core/package.json')).version;
+    const stamped = JSON.parse(read('js/packages/sdk/package.json')).version;
     if (stamped !== tagged) fail(`the tag says ${tagged} but its commit is stamped ${stamped}: tags are made by release-tag.yml`);
     return {version: tagged, channel, npm_tag: NPM_TAGS[channel]};
 }
@@ -68,7 +67,7 @@ function tagInfo() {
 function stamp(next, channel) {
     if (!next || !CHANNELS.includes(channel)) fail('stamp takes a version and a channel (development, staging, production)');
 
-    // JS: every package's version, their dependencies on one another, and the core's version and channel.
+    // JS: every package's version, React's dependency on the SDK, and the SDK's version and channel.
     const names = JS_PACKAGES.map((it) => `@viaveritas/${it}`);
     for (const name of JS_PACKAGES) {
         const path = `js/packages/${name}/package.json`;
@@ -77,27 +76,24 @@ function stamp(next, channel) {
         for (const deps of [pkg.dependencies, pkg.peerDependencies]) for (const dep of Object.keys(deps ?? {})) if (names.includes(dep)) deps[dep] = next;
         write(path, `${JSON.stringify(pkg, null, 2)}\n`);
     }
-    replaceOnce('js/packages/core/src/version.ts', /export const SDK_VERSION = '[^']*';/, `export const SDK_VERSION = '${next}';`);
-    replaceOnce('js/packages/core/src/environment.ts', /export const CHANNEL: TChannel = '[a-z]+';/, `export const CHANNEL: TChannel = '${channel}';`);
+    replaceOnce('js/packages/sdk/src/core/version.ts', /export const SDK_VERSION = '[^']*';/, `export const SDK_VERSION = '${next}';`);
+    replaceOnce('js/packages/sdk/src/core/environment.ts', /export const CHANNEL: TChannel = '[a-z]+';/, `export const CHANNEL: TChannel = '${channel}';`);
 
     // Kotlin: gradle.properties, which the build turns into BuildInfo.
     replaceOnce('kotlin/gradle.properties', /^VERSION_NAME=.*$/m, `VERSION_NAME=${next}`);
     replaceOnce('kotlin/gradle.properties', /^viaveritasChannel=.*$/m, `viaveritasChannel=${channel}`);
 
     // Swift: the source itself, since Swift Package Manager builds the tag as it is.
-    replaceOnce('swift/Sources/ViaVeritasCore/Environment.swift', /public static let channel = "[a-z]+"/, `public static let channel = "${channel}"`);
-    replaceOnce('swift/Sources/ViaVeritasCore/Environment.swift', /public static let sdkVersion = "[^"]*"/, `public static let sdkVersion = "${next}"`);
+    replaceOnce('swift/Sources/ViaVeritasSDK/Core/Environment.swift', /public static let channel = "[a-z]+"/, `public static let channel = "${channel}"`);
+    replaceOnce('swift/Sources/ViaVeritasSDK/Core/Environment.swift', /public static let sdkVersion = "[^"]*"/, `public static let sdkVersion = "${next}"`);
 
-    // Dart: each package's version, the experiments' dependency on the core, and the core's version and channel.
-    for (const name of DART_PACKAGES) replaceOnce(`flutter/packages/${name}/pubspec.yaml`, /^version: .*$/m, `version: ${next}`);
-    replaceOnce('flutter/packages/viaveritas_experiments/pubspec.yaml', /^  viaveritas_core: .*$/m, `  viaveritas_core: ^${next}`);
-    replaceOnce('flutter/packages/viaveritas_core/lib/src/environment.dart', /const channel = '[a-z]+';/, `const channel = '${channel}';`);
-    replaceOnce('flutter/packages/viaveritas_core/lib/src/environment.dart', /const sdkVersion = '[^']*';/, `const sdkVersion = '${next}';`);
-    for (const name of DART_PACKAGES) {
-        const path = `flutter/packages/${name}/CHANGELOG.md`;
-        const log = read(path);
-        if (!log.startsWith(`## ${next}\n`)) write(path, `## ${next}\n\nReleased from the ${channel} channel; see the repository for what it holds.\n\n${log}`);
-    }
+    // Dart: the pubspec's version, the version and channel in the code, and the CHANGELOG, which pub.dev shows.
+    replaceOnce('flutter/packages/viaveritas_sdk/pubspec.yaml', /^version: .*$/m, `version: ${next}`);
+    replaceOnce('flutter/packages/viaveritas_sdk/lib/src/core/environment.dart', /const channel = '[a-z]+';/, `const channel = '${channel}';`);
+    replaceOnce('flutter/packages/viaveritas_sdk/lib/src/core/environment.dart', /const sdkVersion = '[^']*';/, `const sdkVersion = '${next}';`);
+    const changelog = 'flutter/packages/viaveritas_sdk/CHANGELOG.md';
+    const log = read(changelog);
+    if (!log.startsWith(`## ${next}\n`)) write(changelog, `## ${next}\n\nReleased from the ${channel} channel; see the repository for what it holds.\n\n${log}`);
 
     console.log(`stamped ${next} (${channel}) into js, kotlin, swift and dart`);
 }

@@ -19,7 +19,7 @@
   ],
   "sideEffects": false,
   "dependencies": {
-    "@viaveritas/experiments": "0.0.0-local"
+    "@viaveritas/sdk": "0.0.0-local"
   },
   "peerDependencies": {
     "react": ">=18"

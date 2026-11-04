@@ -1,5 +1,5 @@
 import {createContext, ReactNode, useCallback, useContext, useSyncExternalStore} from 'react';
-import type {Experiments, TEvaluation, TFeatureValue, TTrackOptions} from '@viaveritas/experiments';
+import type {Experiments, TEvaluation, TFeatureValue, TTrackOptions} from '@viaveritas/sdk';
 
 const ExperimentsContext = createContext<Experiments | null>(null);
 
