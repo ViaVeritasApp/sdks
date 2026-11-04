@@ -1,5 +1,5 @@
 import {createContext, ReactNode, useCallback, useContext, useSyncExternalStore} from 'react';
-import type {Experiments, TEvaluation, TFeatureValue, TTrackOptions} from '@viaveritas/sdk';
+import type {Experiments, TEvaluation, TFeatureValue, TTrackOptions} from '@viaveritasapp/sdk';
 
 const ExperimentsContext = createContext<Experiments | null>(null);
 
@@ -13,8 +13,8 @@ const ExperimentsContext = createContext<Experiments | null>(null);
  * @returns The app, with the experiments in its context.
  * @example
  * ```tsx
- * import {Experiments, ViaVeritas} from '@viaveritas/sdk';
- * import {ViaVeritasProvider} from '@viaveritas/react';
+ * import {Experiments, ViaVeritas} from '@viaveritasapp/sdk';
+ * import {ViaVeritasProvider} from '@viaveritasapp/react';
  *
  * const experiments = new Experiments(new ViaVeritas({key: 'vvpk_live_…'}));
  *

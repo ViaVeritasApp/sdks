@@ -1,5 +1,5 @@
 {
-  "name": "@viaveritas/react",
+  "name": "@viaveritasapp/react",
   "version": "0.0.0-local",
   "description": "React and React Native hooks for ViaVeritas features: a provider, useFeature, useTrack.",
   "license": "MIT",
@@ -19,7 +19,7 @@
   ],
   "sideEffects": false,
   "dependencies": {
-    "@viaveritas/sdk": "0.0.0-local"
+    "@viaveritasapp/sdk": "0.0.0-local"
   },
   "peerDependencies": {
     "react": ">=18"

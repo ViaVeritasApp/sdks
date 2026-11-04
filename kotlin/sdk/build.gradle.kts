@@ -41,6 +41,17 @@ mavenPublishing {
     }
 }
 
+// The artifacts as Maven would serve them (jar, sources, javadoc, pom), in build/release: what release-kotlin.yml attaches
+// to the GitHub release, published whether or not Maven Central is set up (`publishAllPublicationsToReleaseRepository`).
+publishing {
+    repositories {
+        maven {
+            name = "release"
+            url = uri(layout.buildDirectory.dir("release"))
+        }
+    }
+}
+
 // The version and channel a request names and its default API: from gradle.properties, which a release's tag stamps.
 val generateBuildInfo by tasks.registering {
     val version = project.version.toString()

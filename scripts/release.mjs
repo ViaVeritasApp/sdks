@@ -68,7 +68,7 @@ function stamp(next, channel) {
     if (!next || !CHANNELS.includes(channel)) fail('stamp takes a version and a channel (development, staging, production)');
 
     // JS: every package's version, React's dependency on the SDK, and the SDK's version and channel.
-    const names = JS_PACKAGES.map((it) => `@viaveritas/${it}`);
+    const names = JS_PACKAGES.map((it) => `@viaveritasapp/${it}`);
     for (const name of JS_PACKAGES) {
         const path = `js/packages/${name}/package.json`;
         const pkg = JSON.parse(read(path));

@@ -3,11 +3,16 @@
 `ViaVeritasSDK`, the one product of the Swift package at the repository's root, the core and every feature in one module
 (iOS 15, macOS 12, tvOS 15, watchOS 8). No dependencies: Foundation and URLSession.
 
+In Xcode: File › Add Package Dependencies…, paste `https://github.com/ViaVeritasApp/sdks`, choose "Up to Next Major
+Version", and add the `ViaVeritasSDK` library to the app's target. In a `Package.swift`:
+
 ```swift
 .package(url: "https://github.com/ViaVeritasApp/sdks", from: "0.1.0"),
 // a target's dependencies:
 .product(name: "ViaVeritasSDK", package: "sdks"),
 ```
+
+The repository's tags are the releases: there is no registry to publish to, and nothing to sign in to.
 
 Pre-releases are tags too: `exact: "0.1.0-rc.7"` (talking to `api-staging.`), `exact: "0.1.0-dev.42"` (`api-dev.`).
 

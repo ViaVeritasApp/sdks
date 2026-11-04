@@ -46,7 +46,7 @@ type TKept = {device_id: string; version: string | null; features: Record<string
  *
  * @example
  * ```ts
- * import {Experiments, ViaVeritas} from '@viaveritas/sdk';
+ * import {Experiments, ViaVeritas} from '@viaveritasapp/sdk';
  *
  * const client = new ViaVeritas({key: 'vvpk_live_…', attributes: {app_version: '2.3.0'}});
  * const flags = new Experiments(client);

@@ -1,7 +1,7 @@
 # The engine
 
 How a feature's value is decided. The reference implementation is the API's (`src/endpoints/experiments/engine/`); the
-JS SDK's `@viaveritas/sdk` (`src/experiments/engine/`) is a line-for-line port. Every SDK that evaluates locally (a server
+JS SDK's `@viaveritasapp/sdk` (`src/experiments/engine/`) is a line-for-line port. Every SDK that evaluates locally (a server
 key) reproduces it exactly, and the vectors prove it.
 
 ## Hashing and buckets

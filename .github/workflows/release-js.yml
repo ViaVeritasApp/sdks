@@ -1,22 +1,52 @@
-# Publishes @viaveritas/sdk and @viaveritas/react to npm from a release tag (made by release-tag.yml): a -dev.N tag
-# under npm's `dev` tag, a -rc.N under `next`, a release under `latest`.
+# Releases the JS packages from a release tag, started by release-tag.yml on the tag's ref (or by hand: Run workflow,
+# then the tag as the ref). Two jobs:
 #
-# npm trusted publishing: no token. Each package names this repository, this workflow and the `npm` environment as its
-# trusted publisher on npmjs.com; npm checks the run's OIDC token (`id-token: write`) and adds provenance by itself.
+# - files: the SDK as one minified file (viaveritas.min.js, a classic script with the global `ViaVeritasSDK`, and
+#   viaveritas.min.mjs, an ES module, each with its source map), attached to the GitHub release.
+# - npm: @viaveritasapp/sdk and @viaveritasapp/react, a -dev.N tag under npm's `dev` tag, a -rc.N under `next`, a
+#   release under `latest`. npm trusted publishing: no token. Each package names this repository, this workflow and the
+#   `npm` environment as its trusted publisher on npmjs.com; npm checks the run's OIDC token (`id-token: write`) and adds
+#   provenance by itself.
 name: Release JS
 
 on:
-  push:
-    tags: ['v*']
-
-permissions:
-  contents: read
-  id-token: write
+  workflow_dispatch:
 
 jobs:
-  publish:
+  files:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: What this release is
+        id: release
+        run: node scripts/release.mjs tag-info >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: js/package-lock.json
+
+      - run: npm ci && npm run build && npm test
+        working-directory: js
+
+      - name: Attach to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: js/packages/sdk/dist
+        run: |
+          gh release upload "v${{ steps.release.outputs.version }}" --clobber \
+            viaveritas.min.js viaveritas.min.js.map viaveritas.min.mjs viaveritas.min.mjs.map
+
+  npm:
     runs-on: ubuntu-latest
     environment: npm
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
 
