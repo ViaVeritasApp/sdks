@@ -9,10 +9,10 @@ public enum ViaVeritasEnvironment {
 
     // Stamped by scripts/release.mjs at release: the branch the build came from, and its version.
     /// The channel this build was released on; `production` in the source tree.
-    public static let channel = "production"
+    public static let channel = "development"
     /// This SDK's version, sent with every request as `x-viaveritas-sdk: swift/<version>`; `0.0.0-local` in the source
     /// tree.
-    public static let sdkVersion = "0.0.0-local"
+    public static let sdkVersion = "0.1.0-dev.5"
 
     /// The API a client calls unless given ``ViaVeritasOptions/baseURL``: its channel's.
     public static var defaultBaseURL: String { baseURLs[channel]! }
