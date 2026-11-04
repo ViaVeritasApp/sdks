@@ -4,11 +4,11 @@ package viaveritas
 
 // SDKVersion is this SDK's version, sent with every request as `x-viaveritas-sdk: go/<version>`; 0.0.0-local in the
 // source tree.
-const SDKVersion = "0.0.0-local"
+const SDKVersion = "0.1.0-rc.7"
 
 // Channel is the channel this build was released on: "development" (x.y.z-dev.N), "staging" (x.y.z-rc.N) or
 // "production" (x.y.z, and the source tree).
-const Channel = "production"
+const Channel = "staging"
 
 // BaseURLs is the API each channel's builds talk to unless told otherwise.
 var BaseURLs = map[string]string{
