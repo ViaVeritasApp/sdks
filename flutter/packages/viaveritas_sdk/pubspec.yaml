@@ -1,6 +1,6 @@
 name: viaveritas_sdk
 description: ViaVeritas for apps in one package; the app's connection (its key, the device's id, storage, a queue of events), feature flags, remote config and A/B tests.
-version: 0.0.0-local
+version: 0.1.0-dev.3
 repository: https://github.com/ViaVeritasApp/sdks/tree/main/flutter/packages/viaveritas_sdk
 homepage: https://viaveritas.app
 topics: [feature-flags, remote-config, ab-testing]
