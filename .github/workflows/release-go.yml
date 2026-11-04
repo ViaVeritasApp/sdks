@@ -1,0 +1,43 @@
+# Releases the Go module (github.com/ViaVeritasApp/sdks/go) from a release tag, started by release-tag.yml on the tag's
+# ref (or by hand: Run workflow, then the tag as the ref). Go has no registry to publish to: the tag go/vX that
+# release-tag.yml pushes beside vX is the release. This tests what the tag holds, then asks the Go module proxy for it,
+# so `go get` and pkg.go.dev find it at once rather than on the first app's request.
+name: Release Go
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: What this release is
+        id: release
+        run: node scripts/release.mjs tag-info >> "$GITHUB_OUTPUT"
+        working-directory: .
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.mod
+
+      - run: go test -race ./...
+
+      # The proxy fetches public repositories only: a private one leaves a warning, and apps need GOPRIVATE and access.
+      - name: Ask the module proxy for v${{ steps.release.outputs.version }}
+        working-directory: ${{ runner.temp }}
+        env:
+          GOPROXY: https://proxy.golang.org
+        run: |
+          go mod init check
+          if ! go list -m "github.com/ViaVeritasApp/sdks/go@v${{ steps.release.outputs.version }}"; then
+            echo "::warning::The Go module proxy couldn't fetch v${{ steps.release.outputs.version }}: is the repository public?"
+          fi

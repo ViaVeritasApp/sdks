@@ -1,20 +1,13 @@
 # ViaVeritas for Kotlin
 
-`app.viaveritas:sdk` on Maven Central, the core and every feature in one artifact: Kotlin/JVM, Java 11 bytecode, so it
-runs on Android and on servers. Its dependencies are kotlinx.serialization (JSON values are `JsonElement`) and
-kotlinx.coroutines.
+`app.viaveritas:sdk`, the core and every feature in one artifact: Kotlin/JVM, Java 11 bytecode, so it runs on Android
+and on servers. Its dependencies are kotlinx.serialization (JSON values are `JsonElement`) and kotlinx.coroutines.
 
-```kotlin
-dependencies {
-    implementation("app.viaveritas:sdk:<version>")
-}
-```
+### Install
 
-### From a GitHub release
-
-Every [release](https://github.com/ViaVeritasApp/sdks/releases) carries the artifact too. The simplest is
-`viaveritas-sdk-<version>-maven.zip`, a Maven repository: unzip it into the project (say `libs/maven`) and Gradle reads it
-as it would Maven Central, dependencies included:
+It isn't on Maven Central yet: every [GitHub release](https://github.com/ViaVeritasApp/sdks/releases) carries it. The
+simplest is `viaveritas-sdk-<version>-maven.zip`, a Maven repository: unzip it into the project (say `libs/maven`) and
+Gradle reads it as it would Maven Central, dependencies included:
 
 ```kotlin
 // settings.gradle.kts

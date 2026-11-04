@@ -9,20 +9,22 @@
 | `main` | `x.y.z`, `vx.y.z` | `latest` | `https://api.viaveritas.app` | Everyone |
 
 `x.y.z` is the `VERSION` file; `N` is the run number of the release. **Every language moves in lockstep**: one tag
-releases JS, Kotlin, Swift and Dart at once, with the same version. An app can always pass its own base URL.
+releases JS, Kotlin, Swift, Dart and Go at once, with the same version. An app can always pass its own base URL.
 
 ## How a release happens
 
 1. **`release-tag.yml`** runs on every push to `dev` and `staging`, and by hand on `main` (Actions › Release tag › Run
    workflow, branch `main`). It works out the version (`scripts/release.mjs version`), stamps it and its channel into
    every language (`scripts/release.mjs stamp`: the JS packages, `kotlin/gradle.properties`, Swift's
-   `Environment.swift`, the Dart pubspec, `environment.dart` and CHANGELOG), commits that on a detached commit that belongs to no
-   branch, tags it `v<version>`, pushes the tag, and opens a GitHub release (a pre-release for `-dev` and `-rc`).
+   `Environment.swift`, the Dart pubspec, `environment.dart` and CHANGELOG, Go's `version.go`), commits that on a detached
+   commit that belongs to no branch, tags it `v<version>` and `go/v<version>`, pushes both, and opens a GitHub release (a pre-release for `-dev` and `-rc`).
    The branches never carry a stamp: in the tree every package is `0.0.0-local` on the production channel.
-2. **The tag is the Swift release**: Swift Package Manager builds the tagged commit as it is.
+2. **The tags are the Swift and the Go releases**: Swift Package Manager builds the tagged commit as it is, and so does
+   Go from `go/v<version>` (its module is in `go/`, and Go reads a module's versions from tags named after its folder).
 3. **`release-tag.yml` then starts the other release workflows on the tag** (`gh workflow run … --ref v<version>`), each
    building, testing and publishing exactly what the tag holds: `release-js.yml` (the minified files, npm),
-   `release-kotlin.yml` (the jars, Maven Central once set up), `release-dart.yml` (pub.dev). Each first checks
+   `release-kotlin.yml` (the jars), `release-dart.yml` (pub.dev), `release-go.yml` (tests the module and asks the Go
+   module proxy for it, so `go get` finds it at once). Each first checks
    (`scripts/release.mjs tag-info`) that the tag's commit was stamped with the tag's version, so one run on anything
    else publishes nothing.
 
@@ -41,7 +43,7 @@ The GitHub release of `v<version>` has, besides the source archives GitHub adds:
 |---|---|
 | `viaveritas.min.js` (and `.map`) | The JS SDK as a classic script: every export under the global `ViaVeritasSDK` |
 | `viaveritas.min.mjs` (and `.map`) | The same as an ES module |
-| `viaveritas-sdk-<version>.jar`, `-sources.jar`, `-javadoc.jar`, `.pom` | The Kotlin artifact, as Maven Central would serve it |
+| `viaveritas-sdk-<version>.jar`, `-sources.jar`, `-javadoc.jar`, `.pom` | The Kotlin artifact, as a Maven repository would serve it |
 | `viaveritas-sdk-<version>-maven.zip` | All of the Kotlin files as a Maven repository, which Gradle can read with the dependencies |
 
 The minified files are in the npm package too (`dist/`), so jsDelivr and unpkg serve them by version.
@@ -63,7 +65,7 @@ A fix to a release goes the same way with the patch bumped.
 
 - **The workflows on `main`**: GitHub starts a `workflow_dispatch` only for a workflow its default branch has, so the
   release workflows must be merged into `main` before the first release (then each runs as the tag holds it).
-- **Environments** (Settings › Environments): `npm`, `maven-central` and `pub.dev`, each with deployment tags limited
+- **Environments** (Settings › Environments): `npm` and `pub.dev`, each with deployment tags limited
   to `v*`. Add required reviewers to approve each publish by hand.
 - Push `dev` and `staging` once, made from `main`.
 
@@ -86,28 +88,23 @@ environment, and adds provenance (the package's page links to the run and the co
    publishing › GitHub Actions: organization `ViaVeritasApp`, repository `sdks`, workflow `release-js.yml`, environment
    `npm`. Then Settings › Publishing access: "Require two-factor authentication and disallow tokens".
 
-### Maven Central (`release-kotlin.yml`)
+### Kotlin (`release-kotlin.yml`)
 
-Optional: until the repository variable `MAVEN_CENTRAL` (Settings › Secrets and variables › Actions › Variables) is
-`true`, the job is skipped and a release carries the Kotlin files on GitHub only. To turn it on:
-
-1. An account on the [Central Portal](https://central.sonatype.com) and the namespace `app.viaveritas`, verified with
-   the DNS TXT record the portal gives, on `viaveritas.app`.
-2. A user token (Account › Generate User Token): its name and password are the secrets `MAVEN_CENTRAL_USERNAME` and
-   `MAVEN_CENTRAL_PASSWORD` of the `maven-central` environment.
-3. A GPG key that signs the artifacts, its public part sent to a key server
-   (`gpg --keyserver keyserver.ubuntu.com --send-keys <id>`); its private part, ASCII-armoured
-   (`gpg --export-secret-keys --armor <id>`), is `SIGNING_KEY`, its passphrase `SIGNING_KEY_PASSWORD`.
-4. The variable `MAVEN_CENTRAL` set to `true`.
-
-One artifact is published, `app.viaveritas:sdk` (the Gradle module `kotlin/sdk`). Releases go out at once
-(`publishToMavenCentral(automaticRelease = true)`). Pre-releases (`-dev.N`, `-rc.N`) are releases on Central too:
-permanent and public, as every version there is.
+Nothing to set up: the Kotlin artifact (`app.viaveritas:sdk`, the Gradle module `kotlin/sdk`) is attached to each GitHub
+release, and published to no registry yet. Maven Central comes later; until then an app takes the release's files (see
+`kotlin/README.md`).
 
 ### Swift Package Manager
 
 Nothing to set up: the tags are the releases. Swift Package Manager offers pre-releases only to an app that names one
 (`exact: "0.1.0-rc.7"`).
+
+### Go (`release-go.yml`)
+
+Nothing to set up: the tags `go/v<version>` are the releases, and the Go module proxy (proxy.golang.org, which
+pkg.go.dev reads) fetches them from the repository. It fetches only a public repository: while this one is private,
+`release-go.yml` warns, and an app needs `GOPRIVATE=github.com/ViaVeritasApp/*` and read access to it. `@latest` never
+picks a pre-release; an app names one (`@v0.1.0-rc.7`).
 
 ### pub.dev (`release-dart.yml`)
 
@@ -134,6 +131,7 @@ Automated publishing (OIDC): no token is stored.
 | Kotlin | `kotlin/gradle.properties` (`VERSION_NAME`, `viaveritasChannel`), generated into `BuildInfo` at build |
 | Swift | `swift/Sources/ViaVeritasSDK/Core/Environment.swift` (`channel`, `sdkVersion`) |
 | Dart | `viaveritas_sdk/pubspec.yaml`'s version, `viaveritas_sdk/lib/src/core/environment.dart`, `viaveritas_sdk/CHANGELOG.md` |
+| Go | `go/viaveritas/version.go` (`SDKVersion`, `Channel`) |
 
 A new place that holds the version or the channel gets its line in `scripts/release.mjs stamp`, which fails when a
 pattern doesn't match exactly once.

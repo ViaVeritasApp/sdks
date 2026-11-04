@@ -2,8 +2,9 @@
 #
 # Every language is stamped with the version and its channel (the default API), committed on a detached commit that
 # belongs to no branch, and tagged vX: the branches never carry a stamp. The tag is the release: Swift Package Manager
-# reads it as it is. Then release-js.yml, release-kotlin.yml and release-dart.yml are started on the tag, and each
-# publishes what it holds and attaches its files to the GitHub release.
+# reads it as it is, and Go reads go/vX, a second tag on the same commit (the module is in go/). Then release-js.yml,
+# release-kotlin.yml, release-dart.yml and release-go.yml are started on the tag, and each publishes what it holds and
+# attaches its files to the GitHub release.
 #
 # No stored token: the run's own GITHUB_TOKEN pushes the tag and starts the others. A tag pushed with it starts no
 # workflow by itself, but a workflow_dispatch it sends does; on the tag's ref, so npm and pub.dev see a tag's run.
@@ -49,7 +50,8 @@ jobs:
           node scripts/release.mjs stamp "${{ steps.release.outputs.version }}" "${{ steps.release.outputs.channel }}"
           git commit --all --message "Release ${{ steps.release.outputs.version }}"
           git tag --annotate "${{ steps.release.outputs.tag }}" --message "Release ${{ steps.release.outputs.version }} (${{ steps.release.outputs.channel }})"
-          git push origin "refs/tags/${{ steps.release.outputs.tag }}"
+          git tag --annotate "go/${{ steps.release.outputs.tag }}" --message "Release ${{ steps.release.outputs.version }} of the Go module"
+          git push origin "refs/tags/${{ steps.release.outputs.tag }}" "refs/tags/go/${{ steps.release.outputs.tag }}"
 
       - name: GitHub release
         env:
@@ -64,6 +66,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for workflow in release-js.yml release-kotlin.yml release-dart.yml; do
+          for workflow in release-js.yml release-kotlin.yml release-dart.yml release-go.yml; do
             gh workflow run "$workflow" --ref "${{ steps.release.outputs.tag }}"
           done
