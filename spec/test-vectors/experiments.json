@@ -1,0 +1,1196 @@
+{
+  "description": "What every SDK and the API must agree on: MurmurHash3 x86 32-bit of UTF-8 bytes, buckets (murmur3(\"<salt>:<id>\", 0) % 10000), version order, and evaluation. `npm run cmd experiments verify` checks the API against it.",
+  "format": 1,
+  "murmur3": [
+    {
+      "input": "",
+      "seed": 0,
+      "hash": 0
+    },
+    {
+      "input": "",
+      "seed": 1,
+      "hash": 1364076727
+    },
+    {
+      "input": "",
+      "seed": 4294967295,
+      "hash": 2180083513
+    },
+    {
+      "input": "hello",
+      "seed": 0,
+      "hash": 613153351
+    },
+    {
+      "input": "test",
+      "seed": 0,
+      "hash": 3127628307
+    },
+    {
+      "input": "Hello, world!",
+      "seed": 0,
+      "hash": 3224780355
+    },
+    {
+      "input": "The quick brown fox jumps over the lazy dog",
+      "seed": 0,
+      "hash": 776992547
+    },
+    {
+      "input": "aaaa",
+      "seed": 2538058380,
+      "hash": 1519878282
+    },
+    {
+      "input": "abc",
+      "seed": 0,
+      "hash": 3017643002
+    },
+    {
+      "input": "a",
+      "seed": 0,
+      "hash": 1009084850
+    },
+    {
+      "input": "ab",
+      "seed": 0,
+      "hash": 2613040991
+    },
+    {
+      "input": "abcde",
+      "seed": 7,
+      "hash": 3037955123
+    },
+    {
+      "input": "ñandú",
+      "seed": 0,
+      "hash": 1037503467
+    },
+    {
+      "input": "日本語",
+      "seed": 0,
+      "hash": 2779017879
+    },
+    {
+      "input": "😀 emoji",
+      "seed": 0,
+      "hash": 2448033982
+    }
+  ],
+  "bucket": [
+    {
+      "salt": "s1",
+      "id": "device-1",
+      "bucket": 7907
+    },
+    {
+      "salt": "s1",
+      "id": "device-2",
+      "bucket": 2900
+    },
+    {
+      "salt": "s1",
+      "id": "6f1c2d4e-0b8a-4c3f-9e21-7a5d3b9c1f00",
+      "bucket": 8201
+    },
+    {
+      "salt": "s1",
+      "id": "user@example.com",
+      "bucket": 2416
+    },
+    {
+      "salt": "s1",
+      "id": "42",
+      "bucket": 503
+    },
+    {
+      "salt": "s1",
+      "id": "Ωmega",
+      "bucket": 3830
+    },
+    {
+      "salt": "checkout-flow",
+      "id": "device-1",
+      "bucket": 566
+    },
+    {
+      "salt": "checkout-flow",
+      "id": "device-2",
+      "bucket": 7879
+    },
+    {
+      "salt": "checkout-flow",
+      "id": "6f1c2d4e-0b8a-4c3f-9e21-7a5d3b9c1f00",
+      "bucket": 5665
+    },
+    {
+      "salt": "checkout-flow",
+      "id": "user@example.com",
+      "bucket": 4411
+    },
+    {
+      "salt": "checkout-flow",
+      "id": "42",
+      "bucket": 4631
+    },
+    {
+      "salt": "checkout-flow",
+      "id": "Ωmega",
+      "bucket": 3680
+    },
+    {
+      "salt": "Zk3mP9qLx2Vb7Nd1",
+      "id": "device-1",
+      "bucket": 3408
+    },
+    {
+      "salt": "Zk3mP9qLx2Vb7Nd1",
+      "id": "device-2",
+      "bucket": 9765
+    },
+    {
+      "salt": "Zk3mP9qLx2Vb7Nd1",
+      "id": "6f1c2d4e-0b8a-4c3f-9e21-7a5d3b9c1f00",
+      "bucket": 805
+    },
+    {
+      "salt": "Zk3mP9qLx2Vb7Nd1",
+      "id": "user@example.com",
+      "bucket": 6793
+    },
+    {
+      "salt": "Zk3mP9qLx2Vb7Nd1",
+      "id": "42",
+      "bucket": 5682
+    },
+    {
+      "salt": "Zk3mP9qLx2Vb7Nd1",
+      "id": "Ωmega",
+      "bucket": 642
+    }
+  ],
+  "versions": [
+    {
+      "a": "1.0.0",
+      "b": "1.0.0",
+      "compare": 0
+    },
+    {
+      "a": "2.1",
+      "b": "2.1.0",
+      "compare": 0
+    },
+    {
+      "a": "2.10.0",
+      "b": "2.9.1",
+      "compare": 1
+    },
+    {
+      "a": "v3.0.0",
+      "b": "3.0.0",
+      "compare": 0
+    },
+    {
+      "a": "1.0.0-beta",
+      "b": "1.0.0",
+      "compare": -1
+    },
+    {
+      "a": "1.0.0-alpha",
+      "b": "1.0.0-alpha.1",
+      "compare": -1
+    },
+    {
+      "a": "1.0.0-alpha.1",
+      "b": "1.0.0-alpha.beta",
+      "compare": -1
+    },
+    {
+      "a": "1.0.0-beta.2",
+      "b": "1.0.0-beta.11",
+      "compare": -1
+    },
+    {
+      "a": "1.0.0-rc.1",
+      "b": "1.0.0-beta.11",
+      "compare": 1
+    },
+    {
+      "a": "1.0.0+build.5",
+      "b": "1.0.0",
+      "compare": 0
+    },
+    {
+      "a": "1.2.3.4",
+      "b": "1.2.3",
+      "compare": 1
+    },
+    {
+      "a": "abc",
+      "b": "1.0.0",
+      "compare": null
+    },
+    {
+      "a": "1..0",
+      "b": "1.0",
+      "compare": null
+    }
+  ],
+  "evaluate": {
+    "ruleset": {
+      "format": 2,
+      "app_id": "app",
+      "environment": {"id": "5b1f3c2e-8a44-4f0e-9d1a-2c7b6e9f0a11", "name": "Production", "kind": "production"},
+      "attributes": {
+        "device_id": "string",
+        "user_id": "string",
+        "platform": "string",
+        "app_version": "version",
+        "os_version": "version",
+        "country": "string",
+        "language": "string",
+        "plan": "string",
+        "age": "number",
+        "beta": "boolean"
+      },
+      "features": {
+        "off": {
+          "type": "boolean",
+          "default": false,
+          "enabled": false,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-off",
+              "type": "force",
+              "conditions": null,
+              "value": true
+            }
+          ]
+        },
+        "plain": {
+          "type": "boolean",
+          "default": false,
+          "enabled": true,
+          "prerequisites": [],
+          "rules": []
+        },
+        "pro": {
+          "type": "string",
+          "default": "basic",
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-pro",
+              "type": "force",
+              "conditions": {
+                "attribute": "plan",
+                "operator": "in",
+                "value": [
+                  "pro",
+                  "team"
+                ]
+              },
+              "value": "pro"
+            }
+          ]
+        },
+        "new_ios": {
+          "type": "boolean",
+          "default": false,
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-ios",
+              "type": "force",
+              "conditions": {
+                "all": [
+                  {
+                    "attribute": "platform",
+                    "operator": "eq",
+                    "value": "ios"
+                  },
+                  {
+                    "attribute": "app_version",
+                    "operator": "gte",
+                    "value": "2.10.0"
+                  }
+                ]
+              },
+              "value": true
+            }
+          ]
+        },
+        "rollout": {
+          "type": "boolean",
+          "default": false,
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-roll",
+              "type": "rollout",
+              "conditions": null,
+              "value": true,
+              "coverage": 5000,
+              "salt": "s1",
+              "bucket_by": "device_id"
+            }
+          ]
+        },
+        "rollout_user": {
+          "type": "boolean",
+          "default": false,
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-user",
+              "type": "rollout",
+              "conditions": null,
+              "value": true,
+              "coverage": 1000,
+              "salt": "checkout-flow",
+              "bucket_by": "user_id"
+            }
+          ]
+        },
+        "segmented": {
+          "type": "string",
+          "default": "minor",
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-seg",
+              "type": "force",
+              "conditions": {
+                "operator": "in_segment",
+                "segment_id": "seg-adults"
+              },
+              "value": "adult"
+            }
+          ]
+        },
+        "needs_pro": {
+          "type": "boolean",
+          "default": false,
+          "enabled": true,
+          "prerequisites": [
+            {
+              "key": "pro",
+              "value": "pro"
+            }
+          ],
+          "rules": [
+            {
+              "id": "r-needs",
+              "type": "force",
+              "conditions": null,
+              "value": true
+            }
+          ]
+        },
+        "neq_missing": {
+          "type": "boolean",
+          "default": false,
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-neq",
+              "type": "force",
+              "conditions": {
+                "attribute": "plan",
+                "operator": "neq",
+                "value": "pro"
+              },
+              "value": true
+            }
+          ]
+        },
+        "not_exists": {
+          "type": "boolean",
+          "default": false,
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-anon",
+              "type": "force",
+              "conditions": {
+                "not": {
+                  "attribute": "user_id",
+                  "operator": "exists"
+                }
+              },
+              "value": true
+            }
+          ]
+        },
+        "json_cfg": {
+          "type": "json",
+          "default": {
+            "color": "blue"
+          },
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-json",
+              "type": "force",
+              "conditions": {
+                "attribute": "beta",
+                "operator": "eq",
+                "value": true
+              },
+              "value": {
+                "color": "red",
+                "size": 2
+              }
+            }
+          ]
+        },
+        "number_cmp": {
+          "type": "number",
+          "default": 0,
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-num",
+              "type": "force",
+              "conditions": {
+                "attribute": "age",
+                "operator": "lt",
+                "value": 18
+              },
+              "value": 1
+            }
+          ]
+        },
+        "greek": {
+          "type": "string",
+          "default": "other",
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-gr",
+              "type": "force",
+              "conditions": {
+                "any": [
+                  {
+                    "attribute": "country",
+                    "operator": "eq",
+                    "value": "GR"
+                  },
+                  {
+                    "attribute": "language",
+                    "operator": "starts_with",
+                    "value": "el"
+                  }
+                ]
+              },
+              "value": "greek"
+            }
+          ]
+        },
+        "exp_all": {
+          "type": "string",
+          "default": "grey",
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-all",
+              "type": "experiment",
+              "conditions": null,
+              "bucket_by": "device_id",
+              "experiment": {
+                "id": "e-all",
+                "salt": "salt-all",
+                "traffic": 10000,
+                "variants": [
+                  {
+                    "key": "control",
+                    "value": "blue",
+                    "weight": 5000
+                  },
+                  {
+                    "key": "treatment",
+                    "value": "green",
+                    "weight": 5000
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "exp_traffic": {
+          "type": "string",
+          "default": "grey",
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-traffic",
+              "type": "experiment",
+              "conditions": null,
+              "bucket_by": "device_id",
+              "experiment": {
+                "id": "e-traffic",
+                "salt": "salt-traffic",
+                "traffic": 2000,
+                "variants": [
+                  {
+                    "key": "control",
+                    "value": "blue",
+                    "weight": 5000
+                  },
+                  {
+                    "key": "treatment",
+                    "value": "green",
+                    "weight": 5000
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "exp_layer": {
+          "type": "string",
+          "default": "grey",
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-layer",
+              "type": "experiment",
+              "conditions": null,
+              "bucket_by": "device_id",
+              "experiment": {
+                "id": "e-layer",
+                "salt": "salt-layer",
+                "traffic": 10000,
+                "variants": [
+                  {
+                    "key": "control",
+                    "value": "blue",
+                    "weight": 5000
+                  },
+                  {
+                    "key": "treatment",
+                    "value": "green",
+                    "weight": 5000
+                  }
+                ],
+                "layer": {
+                  "salt": "layer-salt",
+                  "from": 3000,
+                  "to": 6000
+                }
+              }
+            }
+          ]
+        },
+        "exp_three": {
+          "type": "number",
+          "default": 0,
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-three",
+              "type": "experiment",
+              "conditions": null,
+              "bucket_by": "device_id",
+              "experiment": {
+                "id": "e-three",
+                "salt": "salt-three",
+                "traffic": 10000,
+                "variants": [
+                  {
+                    "key": "a",
+                    "value": 1,
+                    "weight": 2000
+                  },
+                  {
+                    "key": "b",
+                    "value": 2,
+                    "weight": 3000
+                  },
+                  {
+                    "key": "c",
+                    "value": 3,
+                    "weight": 5000
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "exp_aud": {
+          "type": "string",
+          "default": "grey",
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-aud",
+              "type": "experiment",
+              "conditions": {
+                "attribute": "plan",
+                "operator": "eq",
+                "value": "pro"
+              },
+              "bucket_by": "device_id",
+              "experiment": {
+                "id": "e-aud",
+                "salt": "salt-aud",
+                "traffic": 10000,
+                "variants": [
+                  {
+                    "key": "control",
+                    "value": "blue",
+                    "weight": 5000
+                  },
+                  {
+                    "key": "treatment",
+                    "value": "green",
+                    "weight": 5000
+                  }
+                ]
+              }
+            },
+            {
+              "id": "r-aud-force",
+              "type": "force",
+              "conditions": null,
+              "value": "fallback"
+            }
+          ]
+        }
+      },
+      "segments": {
+        "seg-adults": {
+          "attribute": "age",
+          "operator": "gte",
+          "value": 18
+        }
+      },
+      "overrides": {
+        "qa-phone": {
+          "plain": true,
+          "off": true
+        }
+      },
+      "holdout": {
+        "salt": "hold-salt",
+        "coverage": 1000
+      }
+    },
+    "cases": [
+      {
+        "name": "a feature the ruleset lacks",
+        "feature": "missing",
+        "context": {
+          "device_id": "device-1"
+        },
+        "value": null,
+        "reason": "unknown"
+      },
+      {
+        "name": "off serves the default and reads no rule",
+        "feature": "off",
+        "context": {
+          "device_id": "device-1"
+        },
+        "value": false,
+        "reason": "disabled"
+      },
+      {
+        "name": "a test device is forced even while off",
+        "feature": "off",
+        "context": {
+          "device_id": "qa-phone"
+        },
+        "value": true,
+        "reason": "override"
+      },
+      {
+        "name": "no rules: the default",
+        "feature": "plain",
+        "context": {},
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "a test device is forced",
+        "feature": "plain",
+        "context": {
+          "device_id": "qa-phone"
+        },
+        "value": true,
+        "reason": "override"
+      },
+      {
+        "name": "in matches one of the list",
+        "feature": "pro",
+        "context": {
+          "plan": "team"
+        },
+        "value": "pro",
+        "reason": "force",
+        "rule_id": "r-pro"
+      },
+      {
+        "name": "in misses",
+        "feature": "pro",
+        "context": {
+          "plan": "free"
+        },
+        "value": "basic",
+        "reason": "default"
+      },
+      {
+        "name": "a missing attribute never matches",
+        "feature": "pro",
+        "context": {},
+        "value": "basic",
+        "reason": "default"
+      },
+      {
+        "name": "all: platform and version",
+        "feature": "new_ios",
+        "context": {
+          "platform": "ios",
+          "app_version": "2.10.0"
+        },
+        "value": true,
+        "reason": "force",
+        "rule_id": "r-ios"
+      },
+      {
+        "name": "versions compare by number, not text",
+        "feature": "new_ios",
+        "context": {
+          "platform": "ios",
+          "app_version": "2.9.1"
+        },
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "a leading v and fewer parts",
+        "feature": "new_ios",
+        "context": {
+          "platform": "ios",
+          "app_version": "v2.10"
+        },
+        "value": true,
+        "reason": "force",
+        "rule_id": "r-ios"
+      },
+      {
+        "name": "all needs every condition",
+        "feature": "new_ios",
+        "context": {
+          "platform": "android",
+          "app_version": "3.0.0"
+        },
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "a rollout leaves out a device above its coverage (bucket 7907)",
+        "feature": "rollout",
+        "context": {
+          "device_id": "device-1"
+        },
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "a rollout takes a device below its coverage (bucket 2900)",
+        "feature": "rollout",
+        "context": {
+          "device_id": "device-2"
+        },
+        "value": true,
+        "reason": "rollout",
+        "rule_id": "r-roll"
+      },
+      {
+        "name": "a rollout without its id falls through",
+        "feature": "rollout",
+        "context": {},
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "bucket by user_id (bucket 566)",
+        "feature": "rollout_user",
+        "context": {
+          "device_id": "device-2",
+          "user_id": "device-1"
+        },
+        "value": true,
+        "reason": "rollout",
+        "rule_id": "r-user"
+      },
+      {
+        "name": "bucket by user_id, left out (bucket 4411)",
+        "feature": "rollout_user",
+        "context": {
+          "user_id": "user@example.com"
+        },
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "bucket by user_id, none sent",
+        "feature": "rollout_user",
+        "context": {
+          "device_id": "device-1"
+        },
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "in a segment",
+        "feature": "segmented",
+        "context": {
+          "age": 30
+        },
+        "value": "adult",
+        "reason": "force",
+        "rule_id": "r-seg"
+      },
+      {
+        "name": "in a segment, at its edge",
+        "feature": "segmented",
+        "context": {
+          "age": 18
+        },
+        "value": "adult",
+        "reason": "force",
+        "rule_id": "r-seg"
+      },
+      {
+        "name": "out of a segment",
+        "feature": "segmented",
+        "context": {
+          "age": 12
+        },
+        "value": "minor",
+        "reason": "default"
+      },
+      {
+        "name": "out of a segment without the attribute",
+        "feature": "segmented",
+        "context": {},
+        "value": "minor",
+        "reason": "default"
+      },
+      {
+        "name": "a prerequisite met",
+        "feature": "needs_pro",
+        "context": {
+          "plan": "pro"
+        },
+        "value": true,
+        "reason": "force",
+        "rule_id": "r-needs"
+      },
+      {
+        "name": "a prerequisite not met",
+        "feature": "needs_pro",
+        "context": {
+          "plan": "free"
+        },
+        "value": false,
+        "reason": "prerequisite"
+      },
+      {
+        "name": "neq never matches a missing attribute",
+        "feature": "neq_missing",
+        "context": {},
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "neq matches another value",
+        "feature": "neq_missing",
+        "context": {
+          "plan": "basic"
+        },
+        "value": true,
+        "reason": "force",
+        "rule_id": "r-neq"
+      },
+      {
+        "name": "neq misses the same value",
+        "feature": "neq_missing",
+        "context": {
+          "plan": "pro"
+        },
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "not exists: no user",
+        "feature": "not_exists",
+        "context": {},
+        "value": true,
+        "reason": "force",
+        "rule_id": "r-anon"
+      },
+      {
+        "name": "not exists: an empty value is missing",
+        "feature": "not_exists",
+        "context": {
+          "user_id": ""
+        },
+        "value": true,
+        "reason": "force",
+        "rule_id": "r-anon"
+      },
+      {
+        "name": "not exists: a user",
+        "feature": "not_exists",
+        "context": {
+          "user_id": "u1"
+        },
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "a boolean sent as text",
+        "feature": "json_cfg",
+        "context": {
+          "beta": "true"
+        },
+        "value": {
+          "color": "red",
+          "size": 2
+        },
+        "reason": "force",
+        "rule_id": "r-json"
+      },
+      {
+        "name": "a boolean that is false",
+        "feature": "json_cfg",
+        "context": {
+          "beta": false
+        },
+        "value": {
+          "color": "blue"
+        },
+        "reason": "default"
+      },
+      {
+        "name": "a number sent as text",
+        "feature": "number_cmp",
+        "context": {
+          "age": "17"
+        },
+        "value": 1,
+        "reason": "force",
+        "rule_id": "r-num"
+      },
+      {
+        "name": "lt misses its edge",
+        "feature": "number_cmp",
+        "context": {
+          "age": 18
+        },
+        "value": 0,
+        "reason": "default"
+      },
+      {
+        "name": "text that is no number is missing",
+        "feature": "number_cmp",
+        "context": {
+          "age": "abc"
+        },
+        "value": 0,
+        "reason": "default"
+      },
+      {
+        "name": "any: the second holds",
+        "feature": "greek",
+        "context": {
+          "country": "CY",
+          "language": "el-CY"
+        },
+        "value": "greek",
+        "reason": "force",
+        "rule_id": "r-gr"
+      },
+      {
+        "name": "comparisons are case-sensitive",
+        "feature": "greek",
+        "context": {
+          "country": "gr"
+        },
+        "value": "other",
+        "reason": "default"
+      },
+      {
+        "name": "experiment: a held-out device falls through to the default",
+        "feature": "exp_all",
+        "context": {
+          "device_id": "dev-4"
+        },
+        "value": "grey",
+        "reason": "default"
+      },
+      {
+        "name": "experiment: a device in the control",
+        "feature": "exp_all",
+        "context": {
+          "device_id": "dev-1"
+        },
+        "value": "blue",
+        "reason": "experiment",
+        "rule_id": "r-all",
+        "experiment_id": "e-all",
+        "variant": "control"
+      },
+      {
+        "name": "experiment: a device in the treatment",
+        "feature": "exp_all",
+        "context": {
+          "device_id": "dev-0"
+        },
+        "value": "green",
+        "reason": "experiment",
+        "rule_id": "r-all",
+        "experiment_id": "e-all",
+        "variant": "treatment"
+      },
+      {
+        "name": "experiment: inside the traffic",
+        "feature": "exp_traffic",
+        "context": {
+          "device_id": "dev-1"
+        },
+        "value": "green",
+        "reason": "experiment",
+        "rule_id": "r-traffic",
+        "experiment_id": "e-traffic",
+        "variant": "treatment"
+      },
+      {
+        "name": "experiment: above the traffic falls through",
+        "feature": "exp_traffic",
+        "context": {
+          "device_id": "dev-0"
+        },
+        "value": "grey",
+        "reason": "default"
+      },
+      {
+        "name": "experiment: inside its layer slice",
+        "feature": "exp_layer",
+        "context": {
+          "device_id": "dev-3"
+        },
+        "value": "green",
+        "reason": "experiment",
+        "rule_id": "r-layer",
+        "experiment_id": "e-layer",
+        "variant": "treatment"
+      },
+      {
+        "name": "experiment: below its layer slice falls through",
+        "feature": "exp_layer",
+        "context": {
+          "device_id": "dev-2"
+        },
+        "value": "grey",
+        "reason": "default"
+      },
+      {
+        "name": "experiment: above its layer slice falls through",
+        "feature": "exp_layer",
+        "context": {
+          "device_id": "dev-0"
+        },
+        "value": "grey",
+        "reason": "default"
+      },
+      {
+        "name": "experiment: three variants: the first fifth",
+        "feature": "exp_three",
+        "context": {
+          "device_id": "dev-6"
+        },
+        "value": 1,
+        "reason": "experiment",
+        "rule_id": "r-three",
+        "experiment_id": "e-three",
+        "variant": "a"
+      },
+      {
+        "name": "experiment: three variants: the next three tenths",
+        "feature": "exp_three",
+        "context": {
+          "device_id": "dev-8"
+        },
+        "value": 2,
+        "reason": "experiment",
+        "rule_id": "r-three",
+        "experiment_id": "e-three",
+        "variant": "b"
+      },
+      {
+        "name": "experiment: three variants: the last half",
+        "feature": "exp_three",
+        "context": {
+          "device_id": "dev-0"
+        },
+        "value": 3,
+        "reason": "experiment",
+        "rule_id": "r-three",
+        "experiment_id": "e-three",
+        "variant": "c"
+      },
+      {
+        "name": "experiment: outside the audience: the next rule",
+        "feature": "exp_aud",
+        "context": {
+          "device_id": "dev-1",
+          "plan": "free"
+        },
+        "value": "fallback",
+        "reason": "force",
+        "rule_id": "r-aud-force"
+      },
+      {
+        "name": "experiment: inside the audience",
+        "feature": "exp_aud",
+        "context": {
+          "device_id": "dev-1",
+          "plan": "pro"
+        },
+        "value": "blue",
+        "reason": "experiment",
+        "rule_id": "r-aud",
+        "experiment_id": "e-aud",
+        "variant": "control"
+      },
+      {
+        "name": "experiment: without its id it falls through",
+        "feature": "exp_all",
+        "context": {},
+        "value": "grey",
+        "reason": "default"
+      }
+    ]
+  }
+}

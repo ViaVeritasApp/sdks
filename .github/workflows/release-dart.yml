@@ -1,0 +1,41 @@
+# Publishes viaveritas_sdk to pub.dev from a release tag, started by release-tag.yml on the tag's ref (or by hand: Run
+# workflow, then the tag as the ref).
+#
+# pub.dev automated publishing: no token. The package allows publishing from this repository with the tag pattern
+# `v{{version}}`, from workflow_dispatch events, and the `pub.dev` environment; setup-dart hands pub the run's OIDC token
+# (`id-token: write`), whose ref is the tag.
+name: Release Dart
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pub.dev
+    defaults:
+      run:
+        working-directory: flutter
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: What this release is
+        id: release
+        run: node scripts/release.mjs tag-info >> "$GITHUB_OUTPUT"
+        working-directory: .
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - run: dart pub get
+      - run: dart test
+        working-directory: flutter/packages/viaveritas_sdk
+
+      - name: Publish ${{ steps.release.outputs.version }}
+        run: dart pub publish --force
+        working-directory: flutter/packages/viaveritas_sdk

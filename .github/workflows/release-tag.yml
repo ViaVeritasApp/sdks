@@ -1,0 +1,71 @@
+# Cuts a release: a push to dev (x.y.z-dev.N) or staging (x.y.z-rc.N), or this workflow run by hand on main (x.y.z).
+#
+# Every language is stamped with the version and its channel (the default API), committed on a detached commit that
+# belongs to no branch, and tagged vX: the branches never carry a stamp. The tag is the release: Swift Package Manager
+# reads it as it is, and Go reads go/vX, a second tag on the same commit (the module is in go/). Then release-js.yml,
+# release-kotlin.yml, release-dart.yml and release-go.yml are started on the tag, and each publishes what it holds and
+# attaches its files to the GitHub release.
+#
+# No stored token: the run's own GITHUB_TOKEN pushes the tag and starts the others. A tag pushed with it starts no
+# workflow by itself, but a workflow_dispatch it sends does; on the tag's ref, so npm and pub.dev see a tag's run.
+name: Release tag
+
+on:
+  push:
+    branches: [dev, staging]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: release-tag-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: What this release is
+        id: release
+        run: node scripts/release.mjs version >> "$GITHUB_OUTPUT"
+
+      - name: Not released already
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/${{ steps.release.outputs.tag }}" >/dev/null; then
+            echo "${{ steps.release.outputs.tag }} exists: bump VERSION to release again."
+            exit 1
+          fi
+
+      - name: Stamp, commit and tag
+        run: |
+          git config user.name "ViaVeritas releases"
+          git config user.email "releases@viaveritas.app"
+          git checkout --detach
+          node scripts/release.mjs stamp "${{ steps.release.outputs.version }}" "${{ steps.release.outputs.channel }}"
+          git commit --all --message "Release ${{ steps.release.outputs.version }}"
+          git tag --annotate "${{ steps.release.outputs.tag }}" --message "Release ${{ steps.release.outputs.version }} (${{ steps.release.outputs.channel }})"
+          git tag --annotate "go/${{ steps.release.outputs.tag }}" --message "Release ${{ steps.release.outputs.version }} of the Go module"
+          git push origin "refs/tags/${{ steps.release.outputs.tag }}" "refs/tags/go/${{ steps.release.outputs.tag }}"
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.release.outputs.tag }}" --verify-tag --generate-notes \
+            --title "${{ steps.release.outputs.version }}" \
+            ${{ steps.release.outputs.channel != 'production' && '--prerelease' || '' }}
+
+      # Each on the tag's ref: what it publishes is what the tag holds.
+      - name: Start the languages' releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for workflow in release-js.yml release-kotlin.yml release-dart.yml release-go.yml; do
+            gh workflow run "$workflow" --ref "${{ steps.release.outputs.tag }}"
+          done
