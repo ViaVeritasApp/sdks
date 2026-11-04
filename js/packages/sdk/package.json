@@ -1,6 +1,6 @@
 {
   "name": "@viaveritasapp/sdk",
-  "version": "0.0.0-local",
+  "version": "0.1.0-rc.4",
   "description": "ViaVeritas for apps in one package: the app's connection (its key, the device's id, storage, a queue of events), feature flags, remote config and A/B tests.",
   "license": "MIT",
   "type": "module",
