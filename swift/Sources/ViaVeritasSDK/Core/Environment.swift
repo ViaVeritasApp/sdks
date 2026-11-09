@@ -12,7 +12,7 @@ public enum ViaVeritasEnvironment {
     public static let channel = "production"
     /// This SDK's version, sent with every request as `x-viaveritas-sdk: swift/<version>`; `0.0.0-local` in the source
     /// tree.
-    public static let sdkVersion = "0.0.0-local"
+    public static let sdkVersion = "0.1.0"
 
     /// The API a client calls unless given ``ViaVeritasOptions/baseURL``: its channel's.
     public static var defaultBaseURL: String { baseURLs[channel]! }
