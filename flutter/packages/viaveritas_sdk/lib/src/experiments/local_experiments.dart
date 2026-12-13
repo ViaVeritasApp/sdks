@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../core.dart';
+import '../core/queue.dart' show isEventDeviceId, isEventUserId;
 import 'engine/evaluate.dart';
 import 'engine/ruleset.dart';
 import 'events.dart';
@@ -15,8 +16,11 @@ import 'events.dart';
 ///
 /// A device's context is a map of its attributes. Nothing is filled in for it: not the client's own attributes, not
 /// the API's `platform` or `country`. Give each device what its rules target: `device_id` (required: what buckets it
-/// and counts it; without it the value is still answered, but nothing is counted or reported), `user_id`, `platform`,
-/// `country`, `language`, `app_version`, `os_version` and the app's own.
+/// and counts it; without it, or when it isn't text of 1 to 255 characters, the value is still answered, but nothing is
+/// counted or reported), `user_id`, `platform`, `country`, `language`, `app_version`, `os_version` and the app's own.
+///
+/// The `device_id` must be an id your server issued or authenticated, never one a request makes up: each new one counts
+/// toward the organization's monthly devices.
 ///
 /// ```dart
 /// final flags = LocalExperiments(ViaVeritas(key: Platform.environment['VIAVERITAS_SERVER_KEY']!));
@@ -71,7 +75,10 @@ class LocalExperiments {
       final body = response.body;
       if (body is! Map<String, dynamic>) return;
       final next = Ruleset.parse(body['ruleset']);
-      if (next == null) return;
+      if (next == null) {
+        client.logger.warn('the ruleset downloaded can\'t be read; keeping the one held');
+        return;
+      }
       final keys = {...next.features.keys, ...?_ruleset?.features.keys}.toList()..sort();
       _ruleset = next;
       _version = body['version'] as String?;
@@ -92,13 +99,19 @@ class LocalExperiments {
   /// for an unknown key. See [Experiments.evaluation] for what each reason means.
   Evaluation evaluate(String key, Map<String, Object?> context) {
     final ruleset = _ruleset;
-    return ruleset == null ? const Evaluation(null, 'unknown') : evaluateFeature(ruleset, key, context);
+    if (ruleset == null) return const Evaluation(null, 'unknown');
+    try {
+      return evaluateFeature(ruleset, key, context);
+    } catch (error) {
+      client.logger.error('the feature $key could not be evaluated: $error');
+      return const Evaluation(null, 'unknown');
+    }
   }
 
   Object? _read(String key, Map<String, Object?> context) {
     final evaluation = evaluate(key, context);
     final deviceId = context['device_id'];
-    if (deviceId is! String) return evaluation.value;
+    if (deviceId is! String || !isEventDeviceId(deviceId)) return evaluation.value;
     final day = DateTime.now().toUtc().toIso8601String().substring(0, 10);
     if (day != _seenDay || _seen.length >= _seenMax) {
       _seen = <String>{};
@@ -116,7 +129,7 @@ class LocalExperiments {
 
   Map<String, Object?> _device(Map<String, Object?> context) {
     final user = context['user_id'];
-    return {...eventDevice(context), 'device_id': context['device_id'], if (user is String && user.isNotEmpty) 'user_id': user};
+    return {...eventDevice(context), 'device_id': context['device_id'], if (isEventUserId(user)) 'user_id': user};
   }
 
   /// The feature [key]'s value for the device [context] as yes or no: a feature flag, evaluated here with the rules
@@ -159,9 +172,17 @@ class LocalExperiments {
   /// The device's `device_id`, `user_id`, `platform`, `app_version`, `os_version`, `language` and `country` go with the
   /// event. [name], [amount] and [properties] are as [Experiments.track] takes them.
   ///
+  /// A context whose `device_id` isn't text of 1 to 255 characters records nothing: the event is dropped and logged.
+  ///
   /// Throws an [ArgumentError] when [name] is empty or longer than 128 characters.
-  void track(Map<String, Object?> context, String name, {num? amount, Map<String, Object?>? properties}) =>
-      client.enqueue(eventsRoute, {...trackEvent(name, amount, properties), ..._device(context)});
+  void track(Map<String, Object?> context, String name, {num? amount, Map<String, Object?>? properties}) {
+    final event = trackEvent(name, amount, properties);
+    if (!isEventDeviceId(context['device_id'])) {
+      client.logger.warn('event $name dropped: the context\'s device_id is not text of 1 to 255 characters');
+      return;
+    }
+    client.enqueue(eventsRoute, {...event, ..._device(context)});
+  }
 
   /// Stops asking for the rules again. The rules held still answer; [ViaVeritas.close] sends the events that wait.
   void close() => _timer?.cancel();

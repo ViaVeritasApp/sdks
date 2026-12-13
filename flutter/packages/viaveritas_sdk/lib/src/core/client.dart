@@ -12,10 +12,14 @@ import 'queue.dart';
 /// device's id kept on the device, what describes the device, and one queue of events sent in batches.
 ///
 /// Make one per app and key, and hand it to each feature. Events are queued per route and sent in batches of at most
-/// 500: every `flushInterval` (10 s), at once when `flushAt` (50) wait, and when the app leaves the screen. They are
-/// kept in [storage] (at most 1000 per route, none older than 7 days), so a closed app sends them on its next start. A
-/// batch the network or the server failed is tried again later (1 s doubling to a minute, or as the API's
-/// `Retry-After` says); one the API refuses is dropped.
+/// 500 events and 1 MB: every `flushInterval` (10 s), at once when `flushAt` (50) wait, and when the app leaves the
+/// screen. They are kept in [storage] (at most 1000 events and 1 MB per route, none older than 7 days), so a closed app
+/// sends them on its next start; a full route drops the new event, never one already waiting. An event the API wouldn't
+/// take is dropped before it is queued (logged): one without a `device_id` of 1 to 255 characters, one that can't be
+/// written as JSON, or one over 32 KB; a `user_id` over 255 characters is left out. A batch the network or the server
+/// failed is tried again later (1 s doubling to a minute, or as the API's `Retry-After` says, at most an hour); one the
+/// API refuses as malformed is split until the one event it refuses alone is dropped, and one refused otherwise is
+/// dropped.
 ///
 /// Attributes describe the device to the rules. The built-in ones are `device_id`, `user_id`, `platform`, `country`,
 /// `language`, `app_version` and `os_version`: the SDK sets `device_id` and `user_id` itself, and for a client key the
@@ -60,7 +64,7 @@ class ViaVeritas {
   /// - `flushInterval`: events wait at most this long (10 s); zero sends them only when `flushAt` wait, when the app
   ///   leaves the screen, or on [flush].
   /// - `flushAt`: events are sent at once when this many wait (50).
-  /// - `timeout`: a request gives up after this long (10 s).
+  /// - `timeout`: a request gives up after this long (10 s), its answer's body included.
   /// - [logger]: where the SDK says what went wrong; errors only, printed, by default.
   ///
   /// Throws an [ArgumentError] when [key] isn't an app key (`vvpk_` or `vvsk_`, then `live` or `test`, then the
@@ -94,7 +98,7 @@ class ViaVeritas {
     keyEnvironment = parsed.environment;
     _headers = {...headers, 'authorization': 'Bearer ${this.key}', 'x-viaveritas-sdk': 'dart/${environment.sdkVersion}'};
     _queue = EventQueue(
-      send: (route, events) => request('POST', route, body: {'events': events}),
+      send: (route, body) => _send('POST', route, body),
       storage: this.storage,
       storageKey: storageKey('events'),
       flushAt: flushAt,
@@ -235,26 +239,33 @@ class ViaVeritas {
   /// empty body) and the `ETag`.
   ///
   /// Throws a [ViaVeritasException] for any answer but a 2xx or a `304`, and for the network (status 0).
-  Future<HttpResult> request(String method, String path, {Object? body, String? etag}) {
+  Future<HttpResult> request(String method, String path, {Object? body, String? etag}) async =>
+      _send(method, path, body == null ? null : jsonEncode(body), etag: etag);
+
+  Future<HttpResult> _send(String method, String path, String? body, {String? etag}) {
     final headers = {..._headers, if (etag != null) 'if-none-match': '"$etag"', if (body != null) 'content-type': 'application/json'};
     final url = Uri.parse('$baseUrl/${path.replaceFirst(RegExp(r'^/+'), '')}');
-    return send(_transport, TransportRequest(method, url, headers, body == null ? null : jsonEncode(body), _timeout));
+    return send(_transport, TransportRequest(method, url, headers, body, _timeout));
   }
 
   /// Queues an [event] for a [route] (`experiments/v1/events`), sent with the next batch: how a feature records its
   /// events. Apps use the feature's own calls instead (`Experiments.track`).
   ///
   /// The event is stamped with the device's id, the user's id and the time, unless it carries its own. It holds only
-  /// the fields the route takes: the API refuses a batch with any other. Nothing is queued after [close].
+  /// the fields the route takes: the API refuses a batch with any other. One the API wouldn't take (a `device_id` that
+  /// isn't text of 1 to 255 characters, a value JSON can't hold, over 32 KB) is dropped and logged; a `user_id` over 255
+  /// characters is left out. Nothing is queued after [close].
   void enqueue(String route, Map<String, Object?> event) {
     if (_closed) return;
     final user = _user;
-    unawaited(_starting.then((_) => _queue.push(route, {
-          'device_id': _device ?? '',
-          if (user != null) 'user_id': user,
-          'timestamp': DateTime.now().toUtc().toIso8601String(),
-          ...event,
-        })));
+    final timestamp = DateTime.now().toUtc().toIso8601String();
+    unawaited(_starting.then((_) {
+      try {
+        _queue.push(route, {'device_id': _device ?? '', if (user != null) 'user_id': user, 'timestamp': timestamp, ...event});
+      } catch (error) {
+        logger.error('an event could not be queued: $error');
+      }
+    }));
   }
 
   /// Sends every event waiting now, without waiting for the interval.

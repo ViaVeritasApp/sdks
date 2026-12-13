@@ -38,6 +38,13 @@ client.setUserId('u-42');                         // a signed-in user; null on s
 await client.close();                             // sends what waits
 ```
 
+Events wait in a queue per route and go out in batches of at most 500 events and 1 MB: every 10 s, at once when 50
+wait, and when the app leaves the screen. Each event is checked against what the API takes before it is queued: one
+without a `device_id` of 1 to 255 characters, one JSON can't hold (a non-finite number), or one over 32 KB is dropped and
+logged, and a `user_id` over 255 characters is left out. A route holds at most 1000 events and 1 MB (kept in storage,
+none older than 7 days); once it is full, a new event is dropped and the ones already waiting are kept. A batch the API
+refuses as malformed is split until the one event it refuses alone is dropped, so one bad event never costs the others.
+
 ## In an app (client key)
 
 The API evaluates the rules and answers only this device's values, kept on the device for the next start.
@@ -110,5 +117,11 @@ if (flags.getBool('new-checkout', false, device)) { /* … */ }
 The ruleset is downloaded (and asked for again every 30 s, answered 304 while unchanged) and evaluated here; each device
 is told to ViaVeritas once a day, which is how it counts toward the month's active devices. Never ship a server key in an
 app.
+
+`device_id` must be an id your server issued or authenticated, never one taken as it comes from a request: every new one
+counts toward the organization's monthly devices. A context whose `device_id` isn't text of 1 to 255 characters still
+gets its values, but nothing is counted or sent for it, and `track` drops its event. A `user_id` goes into events only
+when it is 1 to 255 characters. `track` keeps the first 50 properties the API takes (a name of 1 to 64 characters, and
+text of up to 1024 characters, a finite number, a boolean or null) and leaves out the rest.
 
 MIT. Part of [ViaVeritas's SDKs](https://github.com/ViaVeritasApp/sdks).

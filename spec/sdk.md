@@ -15,21 +15,31 @@ package). An app installs one package and imports from one place.
 - **Attributes**: what describes the device to rules; the SDK fills what it knows (`platform`, `language`, and on native
   platforms `os_version` and `app_version`), the app's own override them. Setting the user or attributes notifies the
   features, which read their values again.
-- **Events**: queued per route, each stamped with the device id, user id and time unless it carries its own; sent in
-  batches of at most 500, every 10 s, when 50 wait, and when the app goes to the background (with keepalive on the web);
-  kept in storage (at most 1000 per route, none older than 7 days) so a closed app sends them on its next start. A batch
-  the network or the server failed (0, 408, 429, 5xx) waits 1 s doubling to 60 s, or the `Retry-After`; one refused
-  (any other 4xx) is dropped.
+- **Events**: queued per route, each stamped with the device id, user id and time unless it carries its own, and
+  checked against what the API takes (`http.md`) before it is queued: one without a `device_id` of 1 to 255 characters,
+  that can't be written as JSON, or over 32 KB is dropped (logged); a `user_id` over 255 is left out. Sent in batches of
+  at most 500 events and 1 MB, every 10 s, when 50 wait, and when the app goes to the background (with keepalive on the
+  web); kept in storage (at most 1000 events and 1 MB per route, none older than 7 days) so a closed app sends them on
+  its next start. A full route drops the new event, never one already waiting. Kept in storage at most every 250 ms.
+- **A batch's answer**: the network or the server failing (0, 408, 429, 5xx) waits 1 s doubling to 60 s, or the
+  `Retry-After` (at most an hour). A batch refused as malformed (400, 413) is split in halves and sent again at once,
+  until the one event refused alone is dropped, so one bad event never costs the others. A batch the server fails three
+  times running (5xx) is split the same way, and the one event a split leaves is dropped only once other events got
+  through since the split began (the API is up); otherwise, and always for an event that was alone in its route, it
+  waits like the rest. Any other refusal (401, 403…) drops the batch.
 - **Close** sends what waits and stops the timers.
 - Nothing throws into the app after init: failures are logged (errors only, unless the app passes a logger).
 
 ## Experiments with a client key (`Experiments`)
 
-- On start: the values kept from the last run (if they were the same device's) are served at once, then
+- On start: the values kept from the last run (if they were the same device's and the same user's) are served at once,
+  then
   `POST evaluate` with the device's context. `ready()` resolves after that read, or after a timeout (3 s) with what is
   kept.
 - Read again: on an interval (5 min), when the app comes back to the foreground and they are over a minute old, when the
-  user or attributes change, and on `refresh()`. A failed read keeps the values held.
+  user or attributes change, and on `refresh()`. A failed read keeps the values held. A read whose answer comes after
+  the user or attributes changed is thrown away and made again, so one context's values never reach another. A change
+  of user drops the values held at once (the getters give the fallback) until the new user's are read.
 - **Typed getters with a fallback**: `getBoolean`, `getString`, `getNumber`, `getJson`, and a generic `get` typed by its
   fallback. A missing value, `null`, or a value of another type gives the fallback. The server's value wins otherwise,
   defaults included.
@@ -43,7 +53,10 @@ package). An app installs one package and imports from one place.
 
 - Downloads `GET config` on start and on an interval (30 s) with `If-None-Match`; a `304` or a failure keeps the
   ruleset held.
-- Evaluates locally with the engine (`engine.md`) for a context the caller gives (`device_id` required).
+- Evaluates locally with the engine (`engine.md`) for a context the caller gives (`device_id` required). The
+  `device_id` must be an id the app's server issued or authenticated, never one a request makes up: each new one counts
+  toward the organization's monthly devices. A context whose `device_id` isn't text of 1 to 255 characters is evaluated,
+  but nothing is counted or sent for it.
 - The same typed getters, each taking the context. Reading a value counts the device: **one `identify` event per device
   a UTC day** (how a server's devices count toward the month), and an experiment's value queues its exposure once per
   device, feature, experiment and variant.

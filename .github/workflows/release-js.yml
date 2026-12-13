@@ -1,30 +1,50 @@
 # Releases the JS packages from a release tag, started by release-tag.yml on the tag's ref (or by hand: Run workflow,
-# then the tag as the ref). Two jobs:
+# then the tag as the ref).
 #
-# - files: the SDK as one minified file (viaveritas.min.js, a classic script with the global `ViaVeritasSDK`, and
-#   viaveritas.min.mjs, an ES module, each with its source map), attached to the GitHub release.
-# - npm: @viaveritasapp/sdk and @viaveritasapp/react, a -dev.N tag under npm's `dev` tag, a -rc.N under `next`, a
-#   release under `latest`. npm trusted publishing: no token. Each package names this repository, this workflow and the
-#   `npm` environment as its trusted publisher on npmjs.com; npm checks the run's OIDC token (`id-token: write`) and adds
-#   provenance by itself.
+# - build: installs, builds and tests with no write access and no publishing identity, then hands on the two packages
+#   (`npm pack`) and the SDK as one minified file (viaveritas.min.js, a classic script with the global `ViaVeritasSDK`,
+#   and viaveritas.min.mjs, an ES module, each with its source map).
+# - files: attaches the minified files to the GitHub release.
+# - npm: @viaveritasapp/sdk and @viaveritasapp/react from the packed tarballs, a -dev.N tag under npm's `dev` tag, a
+#   -rc.N under `next`, a release under `latest`. npm trusted publishing: no token. Each package names this repository,
+#   this workflow and the `npm` environment as its trusted publisher on npmjs.com; npm checks the run's OIDC token
+#   (`id-token: write`) and adds provenance by itself.
+#
+# Only the build job runs the dependencies' code: the jobs holding a write token or npm's identity run none of it.
 name: Release JS
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  files:
+  build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      npm_tag: ${{ steps.release.outputs.npm_tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
       - name: What this release is
         id: release
         run: node scripts/release.mjs tag-info >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+      - name: The release comes from its channel's branch
+        env:
+          CHANNEL: ${{ steps.release.outputs.channel }}
+        run: |
+          case "$CHANNEL" in development) branch=dev ;; staging) branch=staging ;; *) branch=main ;; esac
+          if ! git merge-base --is-ancestor HEAD^ "origin/$branch"; then
+            echo "This tag's commit isn't made from $branch." >&2
+            exit 1
+          fi
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -33,44 +53,65 @@ jobs:
       - run: npm ci && npm run build && npm test
         working-directory: js
 
+      - name: Pack
+        working-directory: js
+        run: |
+          mkdir -p ../release/npm ../release/files
+          for package in sdk react; do
+            npm pack --workspace "packages/$package" --pack-destination ../release/npm
+          done
+          cp packages/sdk/dist/viaveritas.min.js packages/sdk/dist/viaveritas.min.js.map \
+            packages/sdk/dist/viaveritas.min.mjs packages/sdk/dist/viaveritas.min.mjs.map ../release/files/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release
+          path: release
+          if-no-files-found: error
+
+  files:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release
+
       - name: Attach to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        working-directory: js/packages/sdk/dist
+          GH_REPO: ${{ github.repository }}
+        working-directory: files
         run: |
-          gh release upload "v${{ steps.release.outputs.version }}" --clobber \
+          gh release upload "v${{ needs.build.outputs.version }}" --clobber \
             viaveritas.min.js viaveritas.min.js.map viaveritas.min.mjs viaveritas.min.mjs.map
 
   npm:
+    needs: build
     runs-on: ubuntu-latest
     environment: npm
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release
 
-      - name: What this release is
-        id: release
-        run: node scripts/release.mjs tag-info >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-          cache: npm
-          cache-dependency-path: js/package-lock.json
 
       # Trusted publishing needs npm 11.5.1 or later.
-      - run: npm install -g npm@latest
-
-      - run: npm ci && npm run build && npm test
-        working-directory: js
+      - run: npm install -g npm@11.12.1
 
       # In dependency order, so React finds the SDK it names published.
-      - name: Publish ${{ steps.release.outputs.version }}
-        working-directory: js
+      - name: Publish ${{ needs.build.outputs.version }}
+        working-directory: npm
         run: |
           for package in sdk react; do
-            npm publish --workspace "packages/$package" --tag "${{ steps.release.outputs.npm_tag }}"
+            npm publish --ignore-scripts --tag "${{ needs.build.outputs.npm_tag }}" ./viaveritasapp-"$package"-*.tgz
           done

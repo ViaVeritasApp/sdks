@@ -75,10 +75,25 @@ public struct Ruleset: Sendable {
     /// Reads a ruleset as `GET experiments/v1/config` answers it (its `ruleset`).
     ///
     /// - Parameter json: The ruleset's JSON.
-    /// - Returns: nil for a format this SDK doesn't know (only `2`), or a shape it can't read.
+    /// - Returns: nil for a format this SDK doesn't know (only `2`), a shape it can't read, or a share that isn't a whole
+    ///   number from 0 to 10000.
     public init?(json: JSONValue) {
         guard let root = json.objectValue, root["format"]?.numberValue == 2 else { return nil }
-        let int = { (value: JSONValue?) in value?.numberValue.map { Int($0) } }
+        do {
+            try self.init(root)
+        } catch {
+            return nil
+        }
+    }
+
+    private struct Malformed: Error {}
+
+    private init(_ root: [String: JSONValue]) throws {
+        let int = { (value: JSONValue?) throws -> Int? in
+            guard let value, value != .null else { return nil }
+            guard case let .number(it) = value, it.rounded() == it, it >= 0, it <= 10_000 else { throw Malformed() }
+            return Int(it)
+        }
         format = 2
         appId = root["app_id"]?.stringValue ?? ""
         let environment = root["environment"]?.objectValue ?? [:]
@@ -86,28 +101,28 @@ public struct Ruleset: Sendable {
         attributes = (root["attributes"]?.objectValue ?? [:]).compactMapValues(\.stringValue)
         segments = root["segments"]?.objectValue ?? [:]
         overrides = (root["overrides"]?.objectValue ?? [:]).compactMapValues(\.objectValue)
-        if let holdout = root["holdout"]?.objectValue, let salt = holdout["salt"]?.stringValue, let coverage = int(holdout["coverage"]) {
+        if let holdout = root["holdout"]?.objectValue, let salt = holdout["salt"]?.stringValue, let coverage = try int(holdout["coverage"]) {
             self.holdout = (salt, coverage)
         } else {
             holdout = nil
         }
-        features = (root["features"]?.objectValue ?? [:]).compactMapValues { raw in
+        features = try (root["features"]?.objectValue ?? [:]).compactMapValues { raw in
             guard let feature = raw.objectValue else { return nil }
-            let rules: [Rule] = (feature["rules"]?.arrayValue ?? []).compactMap { raw in
+            let rules: [Rule] = try (feature["rules"]?.arrayValue ?? []).compactMap { raw in
                 guard let rule = raw.objectValue, let id = rule["id"]?.stringValue, let type = rule["type"]?.stringValue else { return nil }
                 var experiment: Experiment?
                 if let it = rule["experiment"]?.objectValue, let id = it["id"]?.stringValue, let salt = it["salt"]?.stringValue {
-                    let layer = it["layer"]?.objectValue.flatMap { layer -> (String, Int, Int)? in
-                        guard let salt = layer["salt"]?.stringValue, let from = int(layer["from"]), let to = int(layer["to"]) else { return nil }
+                    let layer = try it["layer"]?.objectValue.flatMap { layer -> (String, Int, Int)? in
+                        guard let salt = layer["salt"]?.stringValue, let from = try int(layer["from"]), let to = try int(layer["to"]) else { return nil }
                         return (salt, from, to)
                     }
                     experiment = Experiment(
                         id: id,
                         salt: salt,
-                        traffic: int(it["traffic"]) ?? 0,
-                        variants: (it["variants"]?.arrayValue ?? []).compactMap { raw in
+                        traffic: try int(it["traffic"]) ?? 0,
+                        variants: try (it["variants"]?.arrayValue ?? []).compactMap { raw in
                             guard let variant = raw.objectValue, let key = variant["key"]?.stringValue else { return nil }
-                            return (key, variant["value"] ?? .null, int(variant["weight"]) ?? 0)
+                            return (key, variant["value"] ?? .null, try int(variant["weight"]) ?? 0)
                         },
                         layer: layer
                     )
@@ -117,7 +132,7 @@ public struct Ruleset: Sendable {
                     type: type,
                     conditions: rule["conditions"] == .some(.null) ? Optional<JSONValue>.none : rule["conditions"],
                     value: rule["value"],
-                    coverage: int(rule["coverage"]),
+                    coverage: try int(rule["coverage"]),
                     salt: rule["salt"]?.stringValue,
                     bucketBy: rule["bucket_by"]?.stringValue,
                     experiment: experiment

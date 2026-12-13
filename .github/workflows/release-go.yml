@@ -17,14 +17,27 @@ jobs:
       run:
         working-directory: go
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
       - name: What this release is
         id: release
         run: node scripts/release.mjs tag-info >> "$GITHUB_OUTPUT"
         working-directory: .
 
-      - uses: actions/setup-go@v5
+      - name: The release comes from its channel's branch
+        env:
+          CHANNEL: ${{ steps.release.outputs.channel }}
+        run: |
+          case "$CHANNEL" in development) branch=dev ;; staging) branch=staging ;; *) branch=main ;; esac
+          if ! git merge-base --is-ancestor HEAD^ "origin/$branch"; then
+            echo "This tag's commit isn't made from $branch." >&2
+            exit 1
+          fi
+        working-directory: .
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.mod

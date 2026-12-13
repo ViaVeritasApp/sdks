@@ -11,8 +11,12 @@ import Foundation
 ///
 /// A device's context is a dictionary of its attributes. Nothing is filled in for it: not the client's own attributes,
 /// not the API's `platform` or `country`. Give each device what its rules target: `device_id` (required: what buckets it
-/// and counts it; without it the value is still answered, but nothing is counted or reported), `user_id`, `platform`,
-/// `country`, `language`, `app_version`, `os_version` and the app's own.
+/// and counts it), `user_id`, `platform`, `country`, `language`, `app_version`, `os_version` and the app's own.
+///
+/// The `device_id` must be an id your server issued or authenticated, never one a request makes up: every new one counts
+/// toward the organization's monthly devices. Without one that is text of 1 to 255 characters the value is still
+/// answered, but nothing is counted, remembered or reported for it, and its tracked events are dropped. A `user_id` goes
+/// with events only when it is text of 1 to 255 characters.
 ///
 /// ```swift
 /// let flags = try LocalExperiments(client: try ViaVeritas(key: serverKey))
@@ -67,12 +71,7 @@ public final class LocalExperiments: @unchecked Sendable {
     /// - Parameter timeout: How long to wait at most (seconds, 5).
     public func ready(timeout: TimeInterval = 5) async {
         let first = started!
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await first.value }
-            group.addTask { try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000)) }
-            await group.next()
-            group.cancelAll()
-        }
+        await within(timeout, otherwise: ()) { await first.value }
     }
 
     /// Asks for the rules again now, without waiting for the interval. On failure, or a ruleset format this SDK doesn't
@@ -81,7 +80,11 @@ public final class LocalExperiments: @unchecked Sendable {
         do {
             let held = lock.sync { version }
             let response = try await client.request("GET", "experiments/v1/config", etag: held)
-            guard response.status != 304, let body = response.body?.objectValue, let raw = body["ruleset"], let next = Ruleset(json: raw) else { return }
+            guard response.status != 304, let body = response.body?.objectValue, let raw = body["ruleset"] else { return }
+            guard let next = Ruleset(json: raw) else {
+                client.logger.warn("could not read the ruleset downloaded (its format or a value); keeping the one held")
+                return
+            }
             let keys = lock.sync { () -> Set<String> in
                 defer { ruleset = next; version = body["version"]?.stringValue }
                 return Set(next.features.keys).union(ruleset.map { Array($0.features.keys) } ?? [])
@@ -112,7 +115,7 @@ public final class LocalExperiments: @unchecked Sendable {
 
     private func read(_ key: String, _ context: [String: JSONValue]) -> JSONValue? {
         let evaluation = evaluate(key, context)
-        guard case let .string(deviceId) = context["device_id"] else { return evaluation.value }
+        guard isEventDeviceId(context["device_id"]), case let .string(deviceId) = context["device_id"] else { return evaluation.value }
         let day = String(ISO8601DateFormatter().string(from: Date()).prefix(10))
         lock.lock()
         if day != seenDay || seen.count >= Self.seenMax { seen = []; seenDay = day }
@@ -131,7 +134,7 @@ public final class LocalExperiments: @unchecked Sendable {
     private func device(_ context: [String: JSONValue]) -> QueuedEvent {
         var out = eventDevice(context)
         out["device_id"] = context["device_id"]
-        if case let .string(user) = context["user_id"], !user.isEmpty { out["user_id"] = .string(user) }
+        if isEventUserId(context["user_id"]) { out["user_id"] = context["user_id"] }
         return out
     }
 
@@ -194,12 +197,18 @@ public final class LocalExperiments: @unchecked Sendable {
     ///
     /// - Parameters:
     ///   - context: The device it happened on; its `device_id`, `user_id`, `platform`, `app_version`, `os_version`,
-    ///     `language` and `country` go with the event.
-    ///   - name: The event's name, 1 to 128 characters, as the experiment's metrics name it; a longer one is cut to 128.
+    ///     `language` and `country` go with the event. Without a `device_id` of 1 to 255 characters the event is dropped
+    ///     (logged).
+    ///   - name: The event's name, 1 to 128 characters (UTF-16 code units), as the experiment's metrics name it; a longer
+    ///     one is cut to 128.
     ///   - amount: What Sum and Average metrics add up; sent only when finite.
-    ///   - properties: Details of the event: the first 50 by name are sent, as ``Experiments/track(_:amount:properties:)``
-    ///     takes them.
+    ///   - properties: Details of the event: the first 50 the API takes, by name, are sent, as
+    ///     ``Experiments/track(_:amount:properties:)`` takes them.
     public func track(_ context: [String: JSONValue], _ name: String, amount: Double? = nil, properties: [String: JSONValue] = [:]) {
+        guard isEventDeviceId(context["device_id"]) else {
+            client.logger.warn("a tracked event was dropped: its device_id isn't text of 1 to 255 characters")
+            return
+        }
         client.enqueue(eventsRoute, trackEvent(name, amount: amount, properties: properties).merging(device(context)) { own, _ in own })
     }
 

@@ -43,39 +43,91 @@ export type THttpRequest = {
     timeout: number;
 };
 
-/** One request: a 2xx or a 304 resolves, anything else (the network included, as status 0) rejects with `ViaVeritasError`. */
+// An answer longer than this is a fault, never a ruleset: reading on would only hold the memory.
+const MAX_BODY = 10 * 1024 * 1024;
+const MAX_RETRY_AFTER = 3600;
+
+/**
+ * One request: a 2xx or a 304 resolves, anything else (the network included, as status 0) rejects with
+ * `ViaVeritasError`. `timeout` covers the whole exchange, the body included; a body over 10 MB fails as status 0.
+ * A body that can't be written as JSON throws its own error, before anything is sent.
+ */
 export async function send<T>(fetchImpl: typeof fetch, request: THttpRequest): Promise<THttpResponse<T>> {
+    const body = request.body === undefined ? undefined : JSON.stringify(request.body);
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), request.timeout) : null;
-    let response: Response;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const expired = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+            controller?.abort();
+            reject(new ViaVeritasError('network: timed out', 0, null, null));
+        }, request.timeout);
+    });
+    expired.catch(() => undefined);
+
     try {
-        response = await fetchImpl(request.url, {
-            method: request.method,
-            headers: request.body === undefined ? request.headers : {...request.headers, 'content-type': 'application/json'},
-            body: request.body === undefined ? undefined : JSON.stringify(request.body),
-            keepalive: request.keepalive,
-            signal: controller?.signal,
-        });
-    } catch (error) {
-        throw new ViaVeritasError(`network: ${(error as Error)?.message ?? error}`, 0, null, null);
+        let response: Response;
+        try {
+            response = await Promise.race([
+                fetchImpl(request.url, {
+                    method: request.method,
+                    headers: body === undefined ? request.headers : {...request.headers, 'content-type': 'application/json'},
+                    body,
+                    keepalive: request.keepalive,
+                    signal: controller?.signal,
+                }),
+                expired,
+            ]);
+        } catch (error) {
+            if (error instanceof ViaVeritasError) throw error;
+            throw new ViaVeritasError(`network: ${(error as Error)?.message ?? error}`, 0, null, null);
+        }
+
+        const etag = response.headers.get('etag');
+        if (response.status === 304) return {status: 304, body: null, etag};
+        const text = await Promise.race([readText(response), expired]);
+        const parsed = text ? safeJson(text) : null;
+        if (response.ok) return {status: response.status, body: parsed as T, etag};
+
+        const error = (parsed ?? {}) as {message?: unknown; message_code?: unknown};
+        const retry = Number(response.headers.get('retry-after'));
+        throw new ViaVeritasError(
+            typeof error.message === 'string' ? error.message : `HTTP ${response.status}`,
+            response.status,
+            typeof error.message_code === 'string' ? error.message_code : null,
+            Number.isFinite(retry) && retry > 0 ? Math.min(retry, MAX_RETRY_AFTER) * 1000 : null,
+        );
     } finally {
         if (timer) clearTimeout(timer);
     }
+}
 
-    const etag = response.headers.get('etag');
-    if (response.status === 304) return {status: 304, body: null, etag};
-    const text = await response.text().catch(() => '');
-    const body = text ? safeJson(text) : null;
-    if (response.ok) return {status: response.status, body: body as T, etag};
-
-    const error = (body ?? {}) as {message?: unknown; message_code?: unknown};
-    const retry = Number(response.headers.get('retry-after'));
-    throw new ViaVeritasError(
-        typeof error.message === 'string' ? error.message : `HTTP ${response.status}`,
-        response.status,
-        typeof error.message_code === 'string' ? error.message_code : null,
-        Number.isFinite(retry) && retry > 0 ? retry * 1000 : null,
-    );
+async function readText(response: Response): Promise<string> {
+    try {
+        const length = Number(response.headers.get('content-length'));
+        if (Number.isFinite(length) && length > MAX_BODY) throw new Error('the answer is over 10 MB');
+        const reader = response.body?.getReader?.();
+        if (!reader || typeof TextDecoder === 'undefined') {
+            const text = await response.text();
+            if (text.length > MAX_BODY) throw new Error('the answer is over 10 MB');
+            return text;
+        }
+        const decoder = new TextDecoder();
+        let text = '';
+        let read = 0;
+        for (;;) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            read += value.byteLength;
+            if (read > MAX_BODY) {
+                void reader.cancel().catch(() => undefined);
+                throw new Error('the answer is over 10 MB');
+            }
+            text += decoder.decode(value, {stream: true});
+        }
+        return text + decoder.decode();
+    } catch (error) {
+        throw new ViaVeritasError(`network: ${(error as Error)?.message ?? error}`, 0, null, null);
+    }
 }
 
 function safeJson(text: string): unknown {

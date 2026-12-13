@@ -4,10 +4,12 @@ import Foundation
 /// (never the rules, nor anyone else's), kept on the device so the next start reads them at once, even offline. Read with
 /// a typed getter and a fallback; reading a value an experiment gave reports the exposure, once per variant.
 ///
-/// On start, the values kept from the last run (when they were this device's) are served at once, then read from the
-/// API. They are read again every ``Options/refreshInterval`` (5 minutes), when the app comes back to the screen and
-/// they are over ``Options/foregroundAfter`` (a minute) old, when the user or the attributes change, and on
-/// ``refresh()``. A read that fails keeps the values held, and nothing it does throws.
+/// On start, the values kept from the last run (when they were this device's and this user's) are served at once, then
+/// read from the API. They are read again every ``Options/refreshInterval`` (5 minutes), when the app comes back to the
+/// screen and they are over ``Options/foregroundAfter`` (a minute) old, when the user or the attributes change, and on
+/// ``refresh()``. A read that fails keeps the values held, and nothing it does throws. A read whose answer comes after
+/// the user or the attributes changed is made again, so one user's values never reach another; a change of user drops
+/// the values held at once (the getters answer their fallback) until the new user's are read.
 ///
 /// It is safe to use from any thread or task. Reads run in background tasks, so ``onChange(_:)`` listeners are called
 /// off the main actor. Use it in apps; on a server, with a server key, use ``LocalExperiments``.
@@ -53,7 +55,10 @@ public final class Experiments: @unchecked Sendable {
     private var timer: Task<Void, Never>?
     private var loading: Task<Void, Never>?
     private var started: Task<Void, Never>!
+    private var generation = 0
+    private var user: String?
     private let listeners = Listeners()
+    private static let tries = 5
 
     /// Starts reading the device's values: the kept ones at once, then the API's. Nothing waits for it; ``ready(timeout:)``
     /// does.
@@ -67,8 +72,9 @@ public final class Experiments: @unchecked Sendable {
         guard client.keyKind == .client else { throw ViaVeritasError(message: "Experiments takes a client key (vvpk_…); a server key evaluates with LocalExperiments", status: 0, code: nil, retryAfter: nil) }
         self.client = client
         self.options = options
+        user = client.userId
         restore()
-        cleanup.append(client.onContextChange { [weak self] in self?.refreshInBackground() })
+        cleanup.append(client.onContextChange { [weak self] in self?.contextChanged() })
         cleanup.append(client.onForeground { [weak self] in
             guard let self else { return }
             self.lock.lock(); let old = Date().timeIntervalSince(self.readAt) > self.options.foregroundAfter; self.lock.unlock()
@@ -101,39 +107,59 @@ public final class Experiments: @unchecked Sendable {
     /// - Parameter timeout: How long to wait at most (seconds, 3).
     public func ready(timeout: TimeInterval = 3) async {
         let first = started!
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await first.value }
-            group.addTask { try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000)) }
-            await group.next()
-            group.cancelAll()
-        }
+        await within(timeout, otherwise: ()) { await first.value }
     }
 
-    /// Reads the values again now, without waiting for the interval. A call made while a read is under way shares it.
-    /// On failure the values held stay, and the failure is logged.
+    /// Reads the values again now, without waiting for the interval. A call made while a read is under way shares it,
+    /// and gets the values of the user and attributes set when it returns. On failure the values held stay, and the
+    /// failure is logged.
     public func refresh() async {
-        let (task, owner) = lock.sync { () -> (Task<Void, Never>, Bool) in
-            if let loading { return (loading, false) }
-            let task = Task { await self.load() }
+        let task = lock.sync { () -> Task<Void, Never> in
+            if let loading { return loading }
+            let task = Task {
+                await self.load()
+                self.lock.sync { self.loading = nil }
+            }
             loading = task
-            return (task, true)
+            return task
         }
         await task.value
-        if owner { lock.sync { loading = nil } }
     }
 
     private func refreshInBackground() { Task { await self.refresh() } }
 
+    private func contextChanged() {
+        let dropped = lock.sync { () -> [String] in
+            generation += 1
+            let now = client.userId
+            guard now != user else { return [] }
+            user = now
+            defer { features = [:]; version = nil }
+            return features.keys.sorted()
+        }
+        listeners.emit(dropped)
+        refreshInBackground()
+    }
+
     private func load() async {
         do {
-            let context = client.context()
-            let response = try await client.request("POST", "experiments/v1/evaluate", body: .object(["context": .object(context)]))
-            guard let body = response.body?.objectValue else { return }
-            let features = (body["features"]?.objectValue ?? [:]).compactMapValues(Evaluation.init(json:))
-            lock.sync { readAt = Date() }
-            apply(features, body["version"]?.stringValue)
-            let kept: JSONValue = ["device_id": .string(client.deviceId), "version": version.map(JSONValue.string) ?? .null, "features": .object(features.mapValues(\.json))]
-            if let data = try? kept.data(), let text = String(data: data, encoding: .utf8) { client.storage.set(client.storageKey("experiments"), text) }
+            for _ in 0..<Self.tries {
+                let asked = lock.sync { generation }
+                let context = client.context()
+                let response = try await client.request("POST", "experiments/v1/evaluate", body: .object(["context": .object(context)]))
+                guard let body = response.body?.objectValue else { return }
+                let features = (body["features"]?.objectValue ?? [:]).compactMapValues(Evaluation.init(json:))
+                let version = body["version"]?.stringValue
+                guard apply(features, version, readAt: asked) else { continue }
+                let user = context["user_id"]?.stringValue
+                let kept: JSONValue = [
+                    "device_id": .string(client.deviceId), "user_id": user.map(JSONValue.string) ?? .null,
+                    "version": version.map(JSONValue.string) ?? .null, "features": .object(features.mapValues(\.json)),
+                ]
+                if let data = try? kept.data(), let text = String(data: data, encoding: .utf8) { client.storage.set(client.storageKey("experiments"), text) }
+                return
+            }
+            client.logger.warn("the user or the attributes kept changing during each read; keeping the values held")
         } catch {
             client.logger.warn("could not read the feature values; keeping those held: \(error)")
         }
@@ -141,18 +167,27 @@ public final class Experiments: @unchecked Sendable {
 
     private func restore() {
         guard let text = client.storage.get(client.storageKey("experiments")), let data = text.data(using: .utf8),
-              let kept = (try? JSONValue.parse(data))?.objectValue, kept["device_id"]?.stringValue == client.deviceId else { return }
+              let kept = (try? JSONValue.parse(data))?.objectValue, kept["device_id"]?.stringValue == client.deviceId,
+              kept["user_id"]?.stringValue == user else { return }
         apply((kept["features"]?.objectValue ?? [:]).compactMapValues(Evaluation.init(json:)), kept["version"]?.stringValue)
     }
 
-    private func apply(_ next: [String: Evaluation], _ nextVersion: String?) {
-        lock.lock()
-        let keys = Set(next.keys).union(features.keys)
-        let changed = keys.filter { next[$0] != features[$0] }.sorted()
-        features = next
-        version = nextVersion
-        lock.unlock()
+    /// Holds `next` as the values; for a read (`asked`, the context's generation it was asked at), only when the context
+    /// is still the one it was asked for.
+    @discardableResult
+    private func apply(_ next: [String: Evaluation], _ nextVersion: String?, readAt asked: Int? = nil) -> Bool {
+        let changed = lock.sync { () -> [String]? in
+            if let asked {
+                guard asked == generation else { return nil }
+                readAt = Date()
+            }
+            let keys = Set(next.keys).union(features.keys)
+            defer { features = next; version = nextVersion }
+            return keys.filter { next[$0] != features[$0] }.sorted()
+        }
+        guard let changed else { return false }
         listeners.emit(changed)
+        return true
     }
 
     /// How a feature was decided for this device, without reporting an exposure: for debugging, or to show which
@@ -263,12 +298,12 @@ public final class Experiments: @unchecked Sendable {
     /// ```
     ///
     /// - Parameters:
-    ///   - name: The event's name, as the experiment's metrics name it: 1 to 128 characters. A longer one is cut to
-    ///     128; an empty one is sent, and the API refuses its batch.
+    ///   - name: The event's name, as the experiment's metrics name it: 1 to 128 characters (UTF-16 code units). A
+    ///     longer one is cut to 128 on a character boundary; an empty one is sent, and the API refuses it.
     ///   - amount: What Sum and Average metrics add up (a price, a duration); sent only when finite.
-    ///   - properties: Details of the event: the first 50 by name are sent. Each name is 1 to 64 characters and each
-    ///     value text (up to 1024 characters), a number, yes or no, or `.null`; the API refuses the whole batch over one
-    ///     that isn't.
+    ///   - properties: Details of the event: the first 50 by name that the API takes are sent, each a name of 1 to 64
+    ///     characters and a value that is text (up to 1024 characters), a finite number, yes or no, or `.null`; any
+    ///     other is left out.
     public func track(_ name: String, amount: Double? = nil, properties: [String: JSONValue] = [:]) {
         client.enqueue(eventsRoute, trackEvent(name, amount: amount, properties: properties).merging(eventDevice(client.attributes)) { own, _ in own })
     }

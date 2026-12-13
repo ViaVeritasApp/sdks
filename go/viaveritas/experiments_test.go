@@ -339,3 +339,232 @@ func TestARulesetOfAFormatThisSDKDoesNotKnowIsRefusedAndTheOneHeldStays(t *testi
 		t.Errorf("an unknown format replaced the ruleset held: %q", version)
 	}
 }
+
+// byUser answers each read with the values of the user it names: who is "u1", "u2" or "" (signed out).
+func byUser(request seenRequest) map[string]any {
+	user, _ := request.Body["context"].(map[string]any)["user_id"].(string)
+	return map[string]any{"version": "v-" + user, "features": map[string]any{
+		"who":     map[string]any{"value": user, "reason": "force", "rule_id": rule},
+		"only-u1": map[string]any{"value": user == "u1", "reason": "default"},
+	}}
+}
+
+func TestAReadAnsweredAfterTheUserChangedIsMadeAgainForTheNewUser(t *testing.T) {
+	ctx := context.Background()
+	release := make(chan struct{})
+	arrived := make(chan struct{}, 1)
+	var once sync.Once
+	api := newFakeAPI(func(request seenRequest) answer {
+		if !strings.HasSuffix(request.URL, "/evaluate") {
+			return answer{Status: http.StatusAccepted, Body: map[string]any{}}
+		}
+		once.Do(func() {
+			arrived <- struct{}{}
+			<-release
+		})
+		return answer{Status: http.StatusOK, Body: byUser(request)}
+	})
+	client, _ := New(clientKey, Options{HTTPClient: api.http(), UserID: "u1", FlushInterval: -1})
+	defer client.Close(ctx)
+	flags, _ := NewExperiments(client, ExperimentsOptions{RefreshInterval: -1})
+	defer flags.Close()
+	<-arrived
+
+	client.SetUserID("u2")
+	refreshed := make(chan struct{})
+	go func() {
+		flags.Refresh(ctx)
+		close(refreshed)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	<-refreshed
+	if got := flags.GetString("who", "none"); got != "u2" {
+		t.Errorf("served %q's values to u2", got)
+	}
+	if flags.GetBool("only-u1", false) {
+		t.Error("u1's value reached u2")
+	}
+}
+
+func TestAChangeOfUserDropsTheValuesHeldUntilTheNewUsersAreRead(t *testing.T) {
+	ctx := context.Background()
+	api := newFakeAPI(func(request seenRequest) answer {
+		if strings.HasSuffix(request.URL, "/evaluate") {
+			return answer{Status: http.StatusOK, Body: byUser(request)}
+		}
+		return answer{Status: http.StatusAccepted, Body: map[string]any{}}
+	})
+	client, _ := New(clientKey, Options{HTTPClient: api.http(), UserID: "u1", FlushInterval: -1, Logger: quiet()})
+	defer client.Close(ctx)
+	flags, _ := NewExperiments(client, ExperimentsOptions{RefreshInterval: -1})
+	defer flags.Close()
+	flags.Ready(ctx)
+	if !flags.GetBool("only-u1", false) {
+		t.Fatal("u1's values weren't read")
+	}
+
+	var mu sync.Mutex
+	var told [][]string
+	flags.OnChange(func(changed []string) {
+		mu.Lock()
+		defer mu.Unlock()
+		told = append(told, changed)
+	})
+	api.mu.Lock()
+	api.offline = true
+	api.mu.Unlock()
+	client.SetAttributes(Attributes{"plan": "pro"})
+	if !flags.GetBool("only-u1", false) {
+		t.Error("an attribute change dropped the values held")
+	}
+	client.SetUserID("u2")
+	if flags.GetBool("only-u1", false) || flags.GetString("who", "none") != "none" {
+		t.Error("u1's values stayed for u2")
+	}
+	mu.Lock()
+	if len(told) == 0 || !reflect.DeepEqual(told[0], []string{"only-u1", "who"}) {
+		t.Errorf("told %v", told)
+	}
+	mu.Unlock()
+
+	api.mu.Lock()
+	api.offline = false
+	api.mu.Unlock()
+	flags.Refresh(ctx)
+	if flags.GetString("who", "none") != "u2" {
+		t.Error("u2's values weren't read")
+	}
+}
+
+func TestValuesKeptAreServedOnlyToTheSameUser(t *testing.T) {
+	ctx := context.Background()
+	storage := MemoryStorage()
+	online := newFakeAPI(func(request seenRequest) answer {
+		return answer{Status: http.StatusOK, Body: byUser(request)}
+	})
+	first, _ := New(clientKey, Options{Storage: storage, HTTPClient: online.http(), UserID: "u1", FlushInterval: -1})
+	flags, _ := NewExperiments(first, ExperimentsOptions{RefreshInterval: -1})
+	flags.Ready(ctx)
+	flags.Close()
+	first.Close(ctx)
+
+	down := accepting()
+	down.offline = true
+	for user, want := range map[string]bool{"u1": true, "u2": false, "": false} {
+		client, _ := New(clientKey, Options{Storage: storage, HTTPClient: down.http(), UserID: user, FlushInterval: -1, Logger: quiet()})
+		again, _ := NewExperiments(client, ExperimentsOptions{RefreshInterval: -1})
+		if got := again.GetBool("only-u1", false); got != want {
+			t.Errorf("user %q: %v, want %v", user, got, want)
+		}
+		again.Close()
+		client.Close(ctx)
+	}
+}
+
+func TestAContextChangingDuringEveryReadIsReadAgainAtMostFiveTimes(t *testing.T) {
+	ctx := context.Background()
+	var mu sync.Mutex
+	reads := 0
+	var client *Client
+	api := newFakeAPI(func(request seenRequest) answer {
+		mu.Lock()
+		reads++
+		n := reads
+		mu.Unlock()
+		if n <= maxReads {
+			client.SetAttributes(Attributes{"step": float64(n)})
+		}
+		return answer{Status: http.StatusOK, Body: evaluated()}
+	})
+	client, _ = New(clientKey, Options{HTTPClient: api.http(), FlushInterval: -1, Logger: quiet()})
+	defer client.Close(ctx)
+	flags, _ := NewExperiments(client, ExperimentsOptions{RefreshInterval: -1})
+	defer flags.Close()
+	eventually(t, func() bool { return flags.GetBool("new-checkout", false) })
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if reads != maxReads+1 {
+		t.Errorf("%d reads", reads)
+	}
+	if got := api.last().Body["context"].(map[string]any)["step"]; got != float64(maxReads) {
+		t.Errorf("the last read had step %v", got)
+	}
+}
+
+func TestADeviceIDTheAPIWouldRefuseIsEvaluatedButNeitherCountedNorSent(t *testing.T) {
+	ctx := context.Background()
+	api := newFakeAPI(func(request seenRequest) answer {
+		if strings.HasSuffix(request.URL, "/config") {
+			return answer{Status: http.StatusOK, Body: map[string]any{"version": "r1", "ruleset": testRuleset(2)}}
+		}
+		return answer{Status: http.StatusAccepted, Body: map[string]any{}}
+	})
+	client, _ := New(serverKey, Options{HTTPClient: api.http(), FlushInterval: -1, Logger: quiet()})
+	defer client.Close(ctx)
+	local, _ := NewLocalExperiments(client, LocalExperimentsOptions{RefreshInterval: -1})
+	defer local.Close()
+	local.Ready(ctx)
+
+	for _, id := range []any{strings.Repeat("d", 256), "  ", 42.0, nil} {
+		device := Attributes{"device_id": id, "app_version": "2.1.0"}
+		if !local.GetBool(device, "new-checkout", false) {
+			t.Errorf("%.10v wasn't evaluated", id)
+		}
+		local.GetString(device, "layout", "list")
+		if local.Track(device, "purchase") == nil {
+			t.Errorf("%.10v was tracked", id)
+		}
+	}
+	local.GetBool(Attributes{"device_id": "d1", "user_id": strings.Repeat("u", 256)}, "new-checkout", false)
+	local.GetBool(Attributes{"device_id": " d1 "}, "new-checkout", false)
+	client.Flush(ctx)
+
+	events := api.events()
+	if len(events) != 1 || events[0]["type"] != "identify" || events[0]["device_id"] != "d1" {
+		t.Fatalf("events %v", events)
+	}
+	if _, ok := events[0]["user_id"]; ok {
+		t.Error("a user_id of 256 characters was sent")
+	}
+	local.seenMu.Lock()
+	defer local.seenMu.Unlock()
+	if len(local.seen) != 1 || len(local.exposed) != 0 {
+		t.Errorf("%d seen, %d exposed", len(local.seen), len(local.exposed))
+	}
+}
+
+func TestARulesetWithAValueOfTheWrongTypeIsRefusedAndTheOneHeldStays(t *testing.T) {
+	ctx := context.Background()
+	var mu sync.Mutex
+	reply := map[string]any{"version": "r1", "ruleset": testRuleset(2)}
+	api := newFakeAPI(func(request seenRequest) answer {
+		mu.Lock()
+		defer mu.Unlock()
+		return answer{Status: http.StatusOK, Body: reply}
+	})
+	client, _ := New(serverKey, Options{HTTPClient: api.http(), FlushInterval: -1, Logger: quiet()})
+	defer client.Close(ctx)
+	local, _ := NewLocalExperiments(client, LocalExperimentsOptions{RefreshInterval: -1})
+	defer local.Close()
+	local.Ready(ctx)
+
+	for _, broken := range []func(map[string]any){
+		func(it map[string]any) {
+			it["features"].(map[string]any)["layout"].(map[string]any)["rules"].([]any)[0].(map[string]any)["experiment"].(map[string]any)["traffic"] = "all"
+		},
+		func(it map[string]any) { it["features"] = []any{1, 2} },
+		func(it map[string]any) { it["format"] = 2.5 },
+	} {
+		ruleset := testRuleset(2)
+		broken(ruleset)
+		mu.Lock()
+		reply = map[string]any{"version": "r2", "ruleset": ruleset}
+		mu.Unlock()
+		local.Refresh(ctx)
+		if _, version := local.Current(); version != "r1" {
+			t.Errorf("a broken ruleset replaced the one held: %q", version)
+		}
+	}
+}

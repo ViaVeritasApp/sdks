@@ -8,15 +8,24 @@ import app.viaveritas.core.Transport
 import app.viaveritas.core.ViaVeritas
 import app.viaveritas.core.ViaVeritasLogger
 import app.viaveritas.core.ViaVeritasOptions
+import app.viaveritas.experiments.engine.Ruleset
+import app.viaveritas.experiments.engine.evaluateAll
+import app.viaveritas.experiments.engine.evaluateFeature
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -148,5 +157,161 @@ class ExperimentsTest {
         client.flush()
         assertEquals(listOf("identify:d1", "identify:d2"), api.events.map { "${it["type"]!!.jsonPrimitive.content}:${it["device_id"]!!.jsonPrimitive.content}" })
         local.close()
+    }
+
+    private val serverRuleset = """{"format":2,"app_id":"app","environment":{"id":"env","name":"Production","kind":"production"},"attributes":{},
+        "features":{"on":{"type":"boolean","default":true,"enabled":true,"prerequisites":[],"rules":[]}},
+        "segments":{},"overrides":{},"holdout":null}"""
+
+    private suspend fun local(api: Api, logger: ViaVeritasLogger = Quiet): Pair<ViaVeritas, LocalExperiments> {
+        val client = ViaVeritas(serverKey, ViaVeritasOptions(transport = api, flushIntervalMs = 0, flushAt = 100_000, logger = logger))
+        val local = LocalExperiments(client, refreshIntervalMs = 0)
+        local.ready()
+        return client to local
+    }
+
+    private fun serverApi() = Api { if (it.url.endsWith("/config")) Triple(200, """{"version":"r1","ruleset":$serverRuleset}""", emptyMap()) else Triple(202, "{}", emptyMap()) }
+
+    @Test
+    fun `the device's description carries only what the API takes`() {
+        val device = eventDevice(text("platform" to "p".repeat(33), "app_version" to "1.0", "os_version" to "", "language" to "el", "country" to "12"))
+        assertEquals(text("app_version" to "1.0", "language" to "el"), device)
+        assertEquals(text("country" to "GR"), eventDevice(text("country" to "gr")))
+        assertEquals(emptyMap(), eventDevice(text("country" to "Ελ")))
+    }
+
+    @Test
+    fun `a tracked event keeps the first 50 properties the API takes`() {
+        val properties = buildMap<String, JsonElement> {
+            put("nan", JsonPrimitive(Double.NaN))
+            put("inf", JsonPrimitive(Double.NEGATIVE_INFINITY))
+            put("list", JsonArray(listOf(JsonPrimitive(1))))
+            put("map", JsonObject(mapOf("a" to JsonPrimitive(1))))
+            put("long", JsonPrimitive("x".repeat(1025)))
+            put("", JsonPrimitive(1))
+            put("n".repeat(65), JsonPrimitive(1))
+            put("null", JsonNull)
+            put("yes", JsonPrimitive(true))
+            repeat(60) { put("p$it", JsonPrimitive(it)) }
+        }
+        val kept = trackEvent("purchase", Double.POSITIVE_INFINITY, properties)["properties"] as JsonObject
+        assertEquals(listOf("null", "yes") + (0 until 48).map { "p$it" }, kept.keys.toList())
+        assertFalse("amount" in trackEvent("purchase", Double.NaN, emptyMap()))
+        assertFailsWith<IllegalArgumentException> { trackEvent("n".repeat(129), null, emptyMap()) }
+    }
+
+    @Test
+    fun `a server counts and reports nothing for a device without a usable id`() = runBlocking {
+        val api = serverApi()
+        val (client, local) = local(api)
+        val long = "d".repeat(256)
+        for (context in listOf(text("device_id" to ""), text("device_id" to "   "), text("device_id" to long), mapOf("device_id" to JsonPrimitive(7)), emptyMap())) {
+            assertTrue(local.getBoolean("on", false, context))
+            local.track(context, "purchase")
+        }
+        client.flush()
+        assertEquals(0, api.events.size)
+
+        local.getBoolean("on", false, text("device_id" to "  d1 ", "user_id" to "u".repeat(256)))
+        local.getBoolean("on", false, text("device_id" to "d1"))
+        local.track(text("device_id" to "d1", "user_id" to "u1"), "purchase")
+        client.flush()
+        assertEquals(listOf("identify:d1:null", "track:d1:u1"), api.events.map { "${it["type"]!!.jsonPrimitive.content}:${it["device_id"]!!.jsonPrimitive.content}:${it["user_id"]?.jsonPrimitive?.content}" })
+        local.close()
+    }
+
+    @Test
+    fun `a user change during a read is read again, and the joining refresh gets the new user's values`() = runBlocking {
+        val release = CountDownLatch(1)
+        val api = Api { request ->
+            if (!request.url.endsWith("/evaluate")) return@Api Triple(202, "{}", emptyMap())
+            val user = Json.parseToJsonElement(request.body!!).jsonObject["context"]!!.jsonObject["user_id"]?.jsonPrimitive?.content
+            if (user == "u1") release.await(5, TimeUnit.SECONDS)
+            Triple(200, """{"version":"v1","features":{"label":{"value":"for-$user","reason":"default"}}}""", emptyMap())
+        }
+        val client = ViaVeritas(clientKey, ViaVeritasOptions(userId = "u1", transport = api, flushIntervalMs = 0, logger = Quiet))
+        val flags = Experiments(client, refreshIntervalMs = 0)
+        val seen = Collections.synchronizedList(mutableListOf<String>())
+        flags.onChange { seen += flags.getString("label", "none") }
+        while (api.seen.isEmpty()) delay(10)
+
+        flags.identify("u2")
+        val joining = client.scope.async { flags.refresh() }
+        delay(50)
+        release.countDown()
+        joining.await()
+        assertEquals("for-u2", flags.getString("label", "none"))
+        assertFalse("for-u1" in seen)
+        flags.close()
+    }
+
+    @Test
+    fun `values belong to a user, dropped when the user changes and restored only for the same one`() = runBlocking {
+        var up = true
+        val api = Api {
+            when {
+                !it.url.endsWith("/evaluate") -> Triple(202, "{}", emptyMap())
+                up -> Triple(200, evaluated, emptyMap())
+                else -> Triple(503, null, emptyMap())
+            }
+        }
+        val storage = MemoryStorage()
+        val client = ViaVeritas(clientKey, ViaVeritasOptions(userId = "u1", storage = storage, transport = api, flushIntervalMs = 0, logger = Quiet))
+        val flags = Experiments(client, refreshIntervalMs = 0)
+        flags.ready()
+        assertTrue(flags.getBoolean("new-checkout", false))
+
+        up = false
+        val dropped = Collections.synchronizedList(mutableListOf<List<String>>())
+        flags.onChange { dropped += it }
+        client.setAttributes(text("plan" to "pro"))
+        flags.refresh()
+        assertTrue(flags.getBoolean("new-checkout", false))
+        client.setUserId("u2")
+        assertFalse(flags.getBoolean("new-checkout", false))
+        assertEquals(listOf("button-label", "limit", "new-checkout", "theme"), dropped.first())
+        flags.refresh()
+        assertFalse(flags.getBoolean("new-checkout", false))
+        flags.close()
+
+        val sameUser = Experiments(ViaVeritas(clientKey, ViaVeritasOptions(userId = "u1", storage = storage, transport = api, flushIntervalMs = 0, logger = Quiet)), refreshIntervalMs = 0)
+        assertTrue(sameUser.getBoolean("new-checkout", false))
+        sameUser.close()
+        val otherUser = Experiments(ViaVeritas(clientKey, ViaVeritasOptions(userId = "u2", storage = storage, transport = api, flushIntervalMs = 0, logger = Quiet)), refreshIntervalMs = 0)
+        assertFalse(otherUser.getBoolean("new-checkout", false))
+        otherUser.close()
+        val signedOut = Experiments(ViaVeritas(clientKey, ViaVeritasOptions(storage = storage, transport = api, flushIntervalMs = 0, logger = Quiet)), refreshIntervalMs = 0)
+        assertFalse(signedOut.getBoolean("new-checkout", false))
+        signedOut.close()
+    }
+
+    @Test
+    fun `prerequisites are worked out once per evaluation, and a cycle is never met`() {
+        val layers = 40
+        val features = (0 until layers).flatMap { layer ->
+            listOf("a", "b").map { side ->
+                val prerequisites = if (layer == layers - 1) "[]" else """[{"key":"a${layer + 1}","value":true},{"key":"b${layer + 1}","value":true}]"""
+                """"$side$layer":{"type":"boolean","default":false,"enabled":true,"prerequisites":$prerequisites,"rules":[{"id":"$rule","type":"force","conditions":null,"value":true}]}"""
+            }
+        } + listOf(
+            """"loop-a":{"type":"boolean","default":false,"enabled":true,"prerequisites":[{"key":"loop-b","value":true}],"rules":[{"id":"$rule","type":"force","conditions":null,"value":true}]}""",
+            """"loop-b":{"type":"boolean","default":false,"enabled":true,"prerequisites":[{"key":"loop-a","value":true}],"rules":[{"id":"$rule","type":"force","conditions":null,"value":true}]}""",
+        )
+        val ruleset = Ruleset.parse(Json.parseToJsonElement("""{"format":2,"attributes":{},"features":{${features.joinToString(",")}},"segments":{},"overrides":{},"holdout":null}"""))!!
+        val started = System.nanoTime()
+        assertEquals(JsonPrimitive(true), evaluateFeature(ruleset, "a0", text("device_id" to "d1")).value)
+        assertEquals(layers * 2 + 2, evaluateAll(ruleset, text("device_id" to "d1")).size)
+        assertTrue(System.nanoTime() - started < 2_000_000_000L)
+        assertEquals("prerequisite", evaluateFeature(ruleset, "loop-a", text("device_id" to "d1")).reason)
+    }
+
+    @Test
+    fun `numbers out of range in a ruleset never crash it`() {
+        val ruleset = Ruleset.parse(Json.parseToJsonElement("""{"format":2,"attributes":{"n":"number"},"features":{"f":{"type":"string","default":"d","enabled":true,"prerequisites":[],
+            "rules":[{"id":"$rule","type":"rollout","conditions":{"attribute":"n","operator":"gt","value":1e400},"coverage":1e300,"salt":"s","value":"r"},
+                     {"id":"$rule","type":"experiment","conditions":null,"experiment":{"id":"$experiment","salt":"s","traffic":-1e30,"variants":[{"key":"v","value":"x","weight":9e99}],"layer":{"salt":"l","from":-5e20,"to":"x"}}}]}},
+            "segments":{},"overrides":{},"holdout":{"salt":"h","coverage":1e40}}"""))
+        assertNotNull(ruleset)
+        assertNotNull(evaluateFeature(ruleset, "f", text("device_id" to "d1", "n" to "5")))
     }
 }

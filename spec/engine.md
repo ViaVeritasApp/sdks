@@ -15,19 +15,23 @@ key) reproduces it exactly, and the vectors prove it.
 
 `compareVersions(a, b)` is semver's order with any number of numeric parts (`2.1` equals `2.1.0`), a leading `v` allowed,
 build metadata (`+…`) ignored, and pre-release identifiers compared semver's way (numbers numerically and before text, a
-release after its pre-releases). Anything else isn't a version: the comparison is null and the condition fails.
+release after its pre-releases). A numeric identifier is compared exactly however many digits it has (leading zeros
+stripped, then the longer is greater, then as text), never through a number type. Text longer than 256 characters, or
+anything else, isn't a version: the comparison is null and the condition fails.
 
 ## Attributes
 
 The ruleset's `attributes` maps each attribute name to its type: `string`, `number`, `boolean` or `version`. Built in:
 `device_id`, `user_id`, `platform`, `country`, `language` (`string`), `app_version`, `os_version` (`version`). A context
 value is read as its attribute's type (a number from text, `"true"`/`"false"` as yes or no, anything to text for `string`
-and `version`); missing, null, empty or unreadable is absent.
+and `version`); missing, null, empty, text longer than 1024 characters, or unreadable is absent.
 
 ## Conditions
 
 A node is a condition, a segment test, or a group: `{"all": […]}`, `{"any": […]}`, `{"not": node}`. No node matches
-everyone. Deeper than 8 levels matches no one.
+everyone. A node deeper than 8 levels fails the whole condition: `not` and `nin_segment` don't turn it around. A group
+reads its children in order and stops at the first that decides it (`all` at the first that doesn't hold, `any` at the
+first that does), so a node too deep after that is never reached.
 
 - `{"attribute", "operator", "value"}`: `eq`, `neq`, `in`, `nin` (a list), `contains`, `starts_with`, `ends_with` (text
   only), `gt`, `gte`, `lt`, `lte` (numbers and versions only), `exists`. **A comparison with an absent attribute never
@@ -43,11 +47,13 @@ everyone. Deeper than 8 levels matches no one.
 1. Not in `features`: `null`, `unknown` (the app keeps its own fallback).
 2. `overrides[context.device_id][key]` exists (a test device): that value, `override`.
 3. `enabled` is false (the kill switch): `default`, `disabled`.
-4. Each prerequisite is evaluated the same way (a cycle fails it); its value must equal the one required, compared as
-   canonical JSON (keys sorted). One that doesn't: `default`, `prerequisite`.
+4. Each prerequisite is evaluated the same way, once per evaluation however many features ask for it (a cycle fails
+   it); its value must equal the one required, compared as canonical JSON (keys sorted). One that doesn't: `default`,
+   `prerequisite`.
 5. The rules in order; the first that takes the device decides. A rule whose conditions don't match is passed over.
    - `force`: its `value`, `force`.
-   - Otherwise the id is `context[bucket_by]` (`device_id` unless said), as text; absent, the rule is passed over.
+   - Otherwise the id is `context[bucket_by]` (`device_id` unless said), as text; absent, or not text, a number or yes
+     or no, the rule is passed over.
    - `rollout`: `bucket(salt, id) < coverage` gives its `value`, `rollout`; else passed over.
    - `experiment`: the variant below, `experiment` with its `experiment_id` and `variant`; none, passed over.
 6. No rule took it: `default`, `default`.

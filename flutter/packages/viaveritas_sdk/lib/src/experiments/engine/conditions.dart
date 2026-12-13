@@ -2,13 +2,16 @@ import '../../core.dart';
 import 'ruleset.dart';
 import 'versions.dart';
 
-/// An attribute as its type reads it; null when missing, empty, or not of that type.
+// The longest text a context takes: a value an app passes beyond it is absent here as on the API.
+const _maxText = 1024;
+
+/// An attribute as its type reads it; null when missing, empty, text longer than 1024 characters, or not of that type.
 ///
 /// [type] is the attribute's type in the ruleset (`string`, `number`, `boolean` or `version`) and [raw] the context's
 /// value: a number is read from text as JavaScript reads it, `'true'` and `'false'` as booleans, anything to text for
 /// `string` and `version`.
 Object? attributeValue(String? type, Object? raw) {
-  if (raw == null || raw == '') return null;
+  if (raw == null || raw == '' || (raw is String && raw.length > _maxText)) return null;
   switch (type) {
     case 'number':
       final value = raw is num
@@ -57,22 +60,41 @@ bool _equals(String type, Object actual, Object? expected) => _compare(type, act
 /// (`neq` included); `exists` is how to ask for one, and `not` for its absence.
 ///
 /// [node] is a condition, a segment test, or a group (`all`, `any`, `not`), as JSON; null matches everyone. [context]
-/// holds the device's attributes, and [ruleset] the attributes' types and the segments. [depth] is how deep [node]
-/// sits (leave it out); deeper than 8 levels matches no one.
-bool matches(Object? node, Map<String, Object?> context, Ruleset ruleset, [int depth = 0]) {
+/// holds the device's attributes, and [ruleset] the attributes' types and the segments. A node deeper than 8 levels
+/// fails the whole condition: `not` and `nin_segment` don't turn it around.
+bool matches(Object? node, Map<String, Object?> context, Ruleset ruleset) => _match(node, context, ruleset, 0) == true;
+
+// null: a node deeper than 8 levels, which fails the whole condition, so `not` and `nin_segment` can't turn it around.
+bool? _match(Object? node, Map<String, Object?> context, Ruleset ruleset, int depth) {
   if (node == null) return true;
-  if (depth > 8) return false;
+  if (depth > 8) return null;
   if (node is! Map) return false;
 
-  if (node.containsKey('all')) return (node['all'] as List? ?? const []).every((it) => matches(it, context, ruleset, depth + 1));
-  if (node.containsKey('any')) return (node['any'] as List? ?? const []).any((it) => matches(it, context, ruleset, depth + 1));
-  if (node.containsKey('not')) return !matches(node['not'], context, ruleset, depth + 1);
+  if (node.containsKey('all')) {
+    for (final it in node['all'] as List? ?? const []) {
+      final result = _match(it, context, ruleset, depth + 1);
+      if (result != true) return result;
+    }
+    return true;
+  }
+  if (node.containsKey('any')) {
+    for (final it in node['any'] as List? ?? const []) {
+      final result = _match(it, context, ruleset, depth + 1);
+      if (result != false) return result;
+    }
+    return false;
+  }
+  if (node.containsKey('not')) {
+    final result = _match(node['not'], context, ruleset, depth + 1);
+    return result == null ? null : !result;
+  }
 
   final operator = node['operator'];
   if (node.containsKey('segment_id')) {
     final segment = ruleset.segments[node['segment_id']];
     if (segment == null) return false;
-    final inside = matches(segment, context, ruleset, depth + 1);
+    final inside = _match(segment, context, ruleset, depth + 1);
+    if (inside == null) return null;
     return operator == 'in_segment' ? inside : !inside;
   }
 

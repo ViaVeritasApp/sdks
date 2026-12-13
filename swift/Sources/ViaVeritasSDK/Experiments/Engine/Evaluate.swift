@@ -59,9 +59,24 @@ public struct Evaluation: Equatable, Sendable {
 ///   - ruleset: The app's rules.
 ///   - key: The feature's key.
 ///   - context: The device's attributes, `device_id` among them.
-///   - chain: The features already being evaluated, through prerequisites (a cycle fails); leave it out.
 /// - Returns: How the feature is decided for the device.
-public func evaluateFeature(_ ruleset: Ruleset, _ key: String, _ context: [String: JSONValue], chain: [String] = []) -> Evaluation {
+public func evaluateFeature(_ ruleset: Ruleset, _ key: String, _ context: [String: JSONValue]) -> Evaluation {
+    var known: [String: Evaluation?] = [:]
+    return evaluateFeature(ruleset, key, context, known: &known)
+}
+
+/// `known` holds what this device was already given, nil while a feature is being worked out: one that asks for itself
+/// is never met.
+func evaluateFeature(_ ruleset: Ruleset, _ key: String, _ context: [String: JSONValue], known: inout [String: Evaluation?]) -> Evaluation {
+    if case let .some(.some(given)) = known[key] { return given }
+
+    known.updateValue(nil, forKey: key)
+    let evaluation = evaluate(ruleset, key, context, known: &known)
+    known.updateValue(evaluation, forKey: key)
+    return evaluation
+}
+
+private func evaluate(_ ruleset: Ruleset, _ key: String, _ context: [String: JSONValue], known: inout [String: Evaluation?]) -> Evaluation {
     guard let feature = ruleset.features[key] else { return Evaluation(value: nil, reason: "unknown") }
 
     if case let .string(deviceId) = context["device_id"], let forced = ruleset.overrides[deviceId]?[key] {
@@ -71,8 +86,8 @@ public func evaluateFeature(_ ruleset: Ruleset, _ key: String, _ context: [Strin
     if !feature.enabled { return Evaluation(value: feature.defaultValue, reason: "disabled") }
 
     for prerequisite in feature.prerequisites {
-        let met = !chain.contains(prerequisite.key)
-            && canonicalJSON(evaluateFeature(ruleset, prerequisite.key, context, chain: chain + [key]).value) == canonicalJSON(prerequisite.value)
+        let met = known[prerequisite.key] != .some(.none)
+            && canonicalJSON(evaluateFeature(ruleset, prerequisite.key, context, known: &known).value) == canonicalJSON(prerequisite.value)
         if !met { return Evaluation(value: feature.defaultValue, reason: "prerequisite") }
     }
 
@@ -135,5 +150,6 @@ public func assignVariant(_ ruleset: Ruleset, _ experiment: Ruleset.Experiment, 
 ///   - context: The device's attributes, `device_id` among them.
 /// - Returns: Each feature's evaluation, by key.
 public func evaluateAll(_ ruleset: Ruleset, _ context: [String: JSONValue]) -> [String: Evaluation] {
-    Dictionary(uniqueKeysWithValues: ruleset.features.keys.map { ($0, evaluateFeature(ruleset, $0, context)) })
+    var known: [String: Evaluation?] = [:]
+    return Dictionary(uniqueKeysWithValues: ruleset.features.keys.map { ($0, evaluateFeature(ruleset, $0, context, known: &known)) })
 }

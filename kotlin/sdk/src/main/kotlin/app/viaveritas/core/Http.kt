@@ -1,10 +1,18 @@
 package app.viaveritas.core
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -17,7 +25,7 @@ import java.net.URL
  * @param message The API's `message`, or what went wrong (`network: …`, `HTTP 502`).
  * @property status The HTTP status, or 0 when no answer came (the network, a timeout).
  * @property code The API's `message_code` (`app.key-invalid`, `app.key-restricted`, `auth.insufficient-perk`…), or null.
- * @property retryAfterMs How long the API asked to wait (ms), from `Retry-After`; null when it didn't.
+ * @property retryAfterMs How long the API asked to wait (ms), from `Retry-After` (at most an hour); null when it didn't.
  */
 public class ViaVeritasException(
     message: String,
@@ -36,7 +44,7 @@ public class ViaVeritasException(
  * @property url The whole URL.
  * @property headers Every header to send: the key, the SDK's version, and any the app gave.
  * @property body The JSON body, or null.
- * @property timeoutMs How long to wait to connect, and again to read (ms).
+ * @property timeoutMs How long the whole exchange may take, the response's body included (ms).
  */
 public class HttpRequest(
     public val method: String,
@@ -77,10 +85,27 @@ public fun interface Transport {
     public suspend fun send(request: HttpRequest): HttpResponse
 }
 
-/** `HttpURLConnection`, on [Dispatchers.IO]: on the JVM and on Android, with no dependency. The client's default. */
+/**
+ * `HttpURLConnection`, on [Dispatchers.IO]: on the JVM and on Android, with no dependency. The client's default.
+ *
+ * The request's timeout covers the whole exchange, the body included: past it the connection is closed and the request
+ * fails. A body over 10 MB fails it too.
+ */
 public object UrlConnectionTransport : Transport {
-    override suspend fun send(request: HttpRequest): HttpResponse = withContext(Dispatchers.IO) {
+    private val exchanges = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override suspend fun send(request: HttpRequest): HttpResponse {
         val connection = URL(request.url).openConnection() as HttpURLConnection
+        val deadline = System.currentTimeMillis() + request.timeoutMs
+        val exchange = exchanges.async { exchange(connection, request, deadline) }
+        try {
+            return withTimeoutOrNull(request.timeoutMs.toLong()) { exchange.await() } ?: throw IOException("timed out")
+        } finally {
+            if (!exchange.isCompleted) exchanges.launch { connection.disconnect() }
+        }
+    }
+
+    private fun exchange(connection: HttpURLConnection, request: HttpRequest, deadline: Long): HttpResponse {
         try {
             connection.requestMethod = request.method
             connection.connectTimeout = request.timeoutMs
@@ -92,20 +117,48 @@ public object UrlConnectionTransport : Transport {
             }
             val status = connection.responseCode
             val stream = if (status >= 400) connection.errorStream else connection.inputStream
-            val body = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            val body = stream?.use { readAtMost(it, MAX_RESPONSE_BYTES, deadline).toString(Charsets.UTF_8) } ?: ""
             val headers = connection.headerFields.filterKeys { it != null }.mapKeys { it.key.lowercase() }.mapValues { it.value.firstOrNull() ?: "" }
-            HttpResponse(status, body, headers)
+            return HttpResponse(status, body, headers)
         } finally {
             connection.disconnect()
         }
     }
 }
 
+internal const val MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+
+private const val MAX_RETRY_AFTER_SECONDS = 3600.0
+
+private fun readAtMost(stream: InputStream, max: Int, deadline: Long): ByteArray {
+    val out = ByteArrayOutputStream()
+    val chunk = ByteArray(16 * 1024)
+    while (true) {
+        val read = stream.read(chunk)
+        if (read < 0) return out.toByteArray()
+        if (System.currentTimeMillis() > deadline) throw IOException("timed out")
+        if (out.size() + read > max) throw IOException("the response is over ${max / (1024 * 1024)} MB")
+        out.write(chunk, 0, read)
+    }
+}
+
+/** `Retry-After` in ms: a finite number of seconds above 0, at most an hour; null for anything else. */
+internal fun retryAfterMs(header: String?): Long? {
+    val seconds = header?.trim()?.toDoubleOrNull() ?: return null
+    if (!seconds.isFinite() || seconds <= 0) return null
+    return (minOf(seconds, MAX_RETRY_AFTER_SECONDS) * 1000).toLong()
+}
+
 internal val json = Json { ignoreUnknownKeys = true }
 
 internal suspend fun send(transport: Transport, request: HttpRequest): HttpResult {
     val response = try {
-        transport.send(request)
+        withTimeoutOrNull(request.timeoutMs.toLong()) { transport.send(request) }
+            ?: throw ViaVeritasException("network: timed out", 0, null, null)
+    } catch (error: ViaVeritasException) {
+        throw error
+    } catch (error: CancellationException) {
+        throw error
     } catch (error: Exception) {
         throw ViaVeritasException("network: ${error.message}", 0, null, null)
     }
@@ -118,6 +171,6 @@ internal suspend fun send(transport: Transport, request: HttpRequest): HttpResul
         error?.get("message").textOrNull ?: "HTTP ${response.status}",
         response.status,
         error?.get("message_code").textOrNull,
-        response.headers["retry-after"]?.toDoubleOrNull()?.let { (it * 1000).toLong() },
+        retryAfterMs(response.headers["retry-after"]),
     )
 }

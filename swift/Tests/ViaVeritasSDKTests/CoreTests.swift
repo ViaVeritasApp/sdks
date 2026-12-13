@@ -116,6 +116,90 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(jsNumber("inf").isNaN)
         XCTAssertEqual(canonicalJSON(["b": 1, "a": [true, .null, "x"]]), #"{"a":[true,null,"x"],"b":1}"#)
     }
+
+    func testNumberTextOver1024CharactersIsNotANumber() {
+        XCTAssertEqual(jsNumber(String(repeating: "0", count: 1023) + "7"), 7)
+        XCTAssertTrue(jsNumber(String(repeating: "0", count: 1024) + "7").isNaN)
+    }
+
+    func testNaNAndTheInfinitiesAreWrittenAsNull() throws {
+        let value: JSONValue = ["a": .number(.nan), "b": [.number(.infinity), .number(-.infinity)], "c": 1.5]
+        XCTAssertEqual(try JSONValue.parse(value.data()), ["a": .null, "b": [.null, .null], "c": 1.5])
+    }
+
+    func testARequestGivesUpWhenItsAnswerTakesTooLong() async throws {
+        var opts = options(FakeAPI { _ in (200, nil, [:]) })
+        opts.timeout = 0.2
+        opts.transport = { request in
+            try await Task.sleep(nanoseconds: 5_000_000_000)
+            return (Data(), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let client = try ViaVeritas(key: key, options: opts)
+        let started = Date()
+        do {
+            _ = try await client.request("GET", "experiments/v1/config")
+            XCTFail("should give up")
+        } catch let error as ViaVeritasError {
+            XCTAssertEqual(error.status, 0)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+    }
+
+    func testAnAnswerOver10MBFailsAsTheNetwork() async throws {
+        var opts = options(FakeAPI { _ in (200, nil, [:]) })
+        opts.transport = { request in
+            (Data(count: 10_485_761), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        let client = try ViaVeritas(key: key, options: opts)
+        do {
+            _ = try await client.request("GET", "experiments/v1/config")
+            XCTFail("should fail")
+        } catch let error as ViaVeritasError {
+            XCTAssertEqual(error.status, 0)
+        }
+    }
+
+    func testRetryAfterIsReadOnlyWhenFiniteAndCappedAtAnHour() async throws {
+        let header = Box("")
+        let api = FakeAPI { _ in (429, nil, ["Retry-After": header.value]) }
+        let client = try ViaVeritas(key: key, options: options(api))
+        for (sent, read) in [("30", 30.0), ("99999", 3_600), ("nan", nil), ("inf", nil), ("-5", nil), ("0", nil), ("soon", nil)] as [(String, Double?)] {
+            header.value = sent
+            do {
+                _ = try await client.request("GET", "experiments/v1/config")
+            } catch let error as ViaVeritasError {
+                XCTAssertEqual(error.retryAfter, read, sent)
+            }
+        }
+    }
+
+    func testEventsAreCheckedAgainstWhatTheAPITakesBeforeTheyAreQueued() async throws {
+        let api = FakeAPI { _ in (202, [:], [:]) }
+        let client = try ViaVeritas(key: key, options: options(api, userId: String(repeating: "u", count: 256)))
+        client.enqueue("experiments/v1/events", ["type": "track", "name": "long user"])
+        client.enqueue("experiments/v1/events", ["type": "track", "name": "empty user", "user_id": ""])
+        client.enqueue("experiments/v1/events", ["type": "track", "name": "no device", "device_id": ""])
+        client.enqueue("experiments/v1/events", ["type": "track", "name": "blank device", "device_id": "   "])
+        client.enqueue("experiments/v1/events", ["type": "track", "name": "long device", "device_id": .string(String(repeating: "d", count: 256))])
+        client.enqueue("experiments/v1/events", ["type": "track", "name": "number device", "device_id": 5])
+        client.enqueue("experiments/v1/events", ["type": "track", "name": "too big", "properties": ["x": .string(String(repeating: "x", count: 33_000))]])
+        client.enqueue("experiments/v1/events", ["type": "track", "name": "not finite", "amount": .number(.nan)])
+        await client.flush()
+        let events = api.events
+        XCTAssertEqual(events.map { $0["name"]?.stringValue }, ["long user", "empty user", "not finite"])
+        XCTAssertTrue(events.allSatisfy { $0["user_id"] == nil })
+        XCTAssertEqual(events[2]["amount"], .null)
+    }
+}
+
+final class Box: @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: String
+    init(_ value: String) { held = value }
+    var value: String {
+        get { lock.lock(); defer { lock.unlock() }; return held }
+        set { lock.lock(); held = newValue; lock.unlock() }
+    }
 }
 
 final class Flag: @unchecked Sendable {

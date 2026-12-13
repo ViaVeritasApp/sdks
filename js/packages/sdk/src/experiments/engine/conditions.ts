@@ -5,9 +5,12 @@ export type TEvaluationContext = Record<string, unknown>;
 
 type TScalar = string | number | boolean;
 
-/** An attribute as its type reads it; undefined when missing, empty, or not of that type. */
+// The longest text a context takes: a value an SDK's app passes beyond it is absent there as here.
+const MAX_TEXT = 1024;
+
+/** An attribute as its type reads it; undefined when missing, empty, too long, or not of that type. */
 export function attributeValue(type: TAppAttributeType | undefined, raw: unknown): TScalar | undefined {
-    if (raw === undefined || raw === null || raw === '') return undefined;
+    if (raw === undefined || raw === null || raw === '' || (typeof raw === 'string' && raw.length > MAX_TEXT)) return undefined;
     switch (type) {
         case 'number': {
             const value = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
@@ -40,18 +43,39 @@ const equals = (type: TAppAttributeType, actual: TScalar, expected: unknown) => 
  * Whether the context is in the node's audience. A comparison with an attribute the device didn't send never holds
  * (`neq` included); `exists` is how to ask for one, and `not` for its absence.
  */
-export function matches(node: TConditionNode | null | undefined, context: TEvaluationContext, ruleset: Pick<TRuleset, 'attributes' | 'segments'>, depth = 0): boolean {
-    if (!node) return true;
-    if (depth > 8) return false;
+export function matches(node: TConditionNode | null | undefined, context: TEvaluationContext, ruleset: Pick<TRuleset, 'attributes' | 'segments'>): boolean {
+    return match(node, context, ruleset, 0) === true;
+}
 
-    if ('all' in node) return node.all.every(it => matches(it, context, ruleset, depth + 1));
-    if ('any' in node) return node.any.some(it => matches(it, context, ruleset, depth + 1));
-    if ('not' in node) return !matches(node.not, context, ruleset, depth + 1);
+// null: a node deeper than 8 levels, which fails the whole condition, so `not` and `nin_segment` can't turn it around.
+function match(node: TConditionNode | null | undefined, context: TEvaluationContext, ruleset: Pick<TRuleset, 'attributes' | 'segments'>, depth: number): boolean | null {
+    if (!node) return true;
+    if (depth > 8) return null;
+
+    if ('all' in node) {
+        for (const it of node.all) {
+            const result = match(it, context, ruleset, depth + 1);
+            if (result !== true) return result;
+        }
+        return true;
+    }
+    if ('any' in node) {
+        for (const it of node.any) {
+            const result = match(it, context, ruleset, depth + 1);
+            if (result !== false) return result;
+        }
+        return false;
+    }
+    if ('not' in node) {
+        const result = match(node.not, context, ruleset, depth + 1);
+        return result === null ? null : !result;
+    }
 
     if ('segment_id' in node) {
         const segment = ruleset.segments[node.segment_id];
         if (!segment) return false;
-        const inside = matches(segment, context, ruleset, depth + 1);
+        const inside = match(segment, context, ruleset, depth + 1);
+        if (inside === null) return null;
         return node.operator === 'in_segment' ? inside : !inside;
     }
 

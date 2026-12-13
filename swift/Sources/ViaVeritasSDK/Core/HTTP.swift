@@ -12,7 +12,7 @@ public struct ViaVeritasError: Error, CustomStringConvertible, Sendable {
     public let status: Int
     /// The API's `message_code` (`app.key-invalid`, `app.key-restricted`, `auth.insufficient-perk`…), or nil.
     public let code: String?
-    /// How long the API asked to wait (seconds), from `Retry-After`; nil when it didn't.
+    /// How long the API asked to wait (seconds, at most an hour), from `Retry-After`; nil when it didn't.
     public let retryAfter: TimeInterval?
 
     /// Makes an error.
@@ -50,30 +50,51 @@ public struct HTTPResult: Sendable {
 /// the status, and throws only when no answer came (the client turns that into a ``ViaVeritasError`` with status 0).
 public typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
 
-/// `URLSession.shared`: the client's default ``Transport``.
+/// The most of an answer's body read (10 MB); past it the request fails as the network does.
+let maxResponseBody = 10_485_760
+
+/// The longest wait a `Retry-After` is taken for (seconds).
+let maxRetryAfter: TimeInterval = 3_600
+
+/// `URLSession.shared`: the client's default ``Transport``. A body over 10 MB isn't read.
 public let urlSessionTransport: Transport = { request in
-    let (data, response) = try await URLSession.shared.data(for: request)
+    let (bytes, response) = try await URLSession.shared.bytes(for: request)
     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+    if http.expectedContentLength > maxResponseBody { throw URLError(.dataLengthExceedsMaximum) }
+    var data = Data()
+    for try await byte in bytes {
+        data.append(byte)
+        if data.count > maxResponseBody { throw URLError(.dataLengthExceedsMaximum) }
+    }
     return (data, http)
 }
 
-func send(_ transport: Transport, _ request: URLRequest) async throws -> HTTPResult {
+/// A `Retry-After` worth waiting for: a finite number of seconds above 0, at most an hour; nil otherwise.
+func retryWait(_ seconds: TimeInterval?) -> TimeInterval? {
+    guard let seconds, seconds.isFinite, seconds > 0 else { return nil }
+    return min(seconds, maxRetryAfter)
+}
+
+/// Sends `request` through `transport`, the whole exchange within `timeout` seconds, body included.
+func send(_ transport: @escaping Transport, _ request: URLRequest, timeout: TimeInterval) async throws -> HTTPResult {
+    let answer = await within(timeout, otherwise: Result<(Data, HTTPURLResponse), Error>.failure(URLError(.timedOut))) {
+        do { return .success(try await transport(request)) } catch { return .failure(error) }
+    }
     let data: Data
     let response: HTTPURLResponse
-    do {
-        (data, response) = try await transport(request)
-    } catch {
-        throw ViaVeritasError(message: "network: \(error.localizedDescription)", status: 0, code: nil, retryAfter: nil)
+    switch answer {
+    case let .success(it): (data, response) = it
+    case let .failure(error): throw ViaVeritasError(message: "network: \(error.localizedDescription)", status: 0, code: nil, retryAfter: nil)
     }
+    if data.count > maxResponseBody { throw ViaVeritasError(message: "network: the answer is over 10 MB", status: 0, code: nil, retryAfter: nil) }
     let etag = response.value(forHTTPHeaderField: "ETag")
     if response.statusCode == 304 { return HTTPResult(status: 304, body: nil, etag: etag) }
     let body = data.isEmpty ? nil : try? JSONValue.parse(data)
     if (200..<300).contains(response.statusCode) { return HTTPResult(status: response.statusCode, body: body, etag: etag) }
-    let retry = response.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
     throw ViaVeritasError(
         message: body?["message"]?.stringValue ?? "HTTP \(response.statusCode)",
         status: response.statusCode,
         code: body?["message_code"]?.stringValue,
-        retryAfter: retry.map { $0 > 0 ? $0 : 0 }
+        retryAfter: retryWait(response.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init))
     )
 }

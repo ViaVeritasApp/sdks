@@ -53,12 +53,24 @@ class Evaluation {
 /// prerequisite fails, else the first rule that takes the device, else the default. A feature the ruleset doesn't serve
 /// is `unknown`, null: the app keeps the fallback its code holds.
 ///
-/// Evaluates the feature [key] of [ruleset] for the device [context] (its attributes, `device_id` among them). [chain]
-/// holds the features already being evaluated through prerequisites, so a cycle fails; leave it out.
+/// Evaluates the feature [key] of [ruleset] for the device [context] (its attributes, `device_id` among them). [known]
+/// holds what this device was already given in the same evaluation, null while a feature is being worked out, so each
+/// prerequisite is evaluated once and one that asks for itself is never met; leave it out.
 ///
 /// The engine is the API's, ported line for line, and checked against the shared test vectors. `LocalExperiments`
 /// calls it; call it directly only to evaluate a ruleset you hold yourself.
-Evaluation evaluateFeature(Ruleset ruleset, String key, Map<String, Object?> context, [List<String> chain = const []]) {
+Evaluation evaluateFeature(Ruleset ruleset, String key, Map<String, Object?> context, [Map<String, Evaluation?>? known]) {
+  known ??= {};
+  final given = known[key];
+  if (given != null) return given;
+
+  known[key] = null;
+  final evaluation = _evaluate(ruleset, key, context, known);
+  known[key] = evaluation;
+  return evaluation;
+}
+
+Evaluation _evaluate(Ruleset ruleset, String key, Map<String, Object?> context, Map<String, Evaluation?> known) {
   final feature = ruleset.features[key] as Map<String, dynamic>?;
   if (feature == null) return const Evaluation(null, 'unknown');
 
@@ -72,8 +84,8 @@ Evaluation evaluateFeature(Ruleset ruleset, String key, Map<String, Object?> con
 
   for (final prerequisite in (feature['prerequisites'] as List? ?? const []).cast<Map<String, dynamic>>()) {
     final other = prerequisite['key'] as String;
-    final met = !chain.contains(other) &&
-        canonicalJson(evaluateFeature(ruleset, other, context, [...chain, key]).value) == canonicalJson(prerequisite['value']);
+    final met = !(known.containsKey(other) && known[other] == null) &&
+        canonicalJson(evaluateFeature(ruleset, other, context, known).value) == canonicalJson(prerequisite['value']);
     if (!met) return Evaluation(feature['default'], 'prerequisite');
   }
 
@@ -83,7 +95,7 @@ Evaluation evaluateFeature(Ruleset ruleset, String key, Map<String, Object?> con
     if (rule['type'] == 'force') return Evaluation(rule['value'], 'force', ruleId: ruleId);
 
     final raw = context[rule['bucket_by'] as String? ?? 'device_id'];
-    if (raw == null || raw == '') continue;
+    if ((raw is! String && raw is! num && raw is! bool) || raw == '') continue;
     final id = raw is num ? jsString(raw) : raw.toString();
 
     if (rule['type'] == 'rollout') {
@@ -134,5 +146,7 @@ Map<String, dynamic>? assignVariant(Ruleset ruleset, Map<String, dynamic> experi
 }
 
 /// Every feature the [ruleset] serves, for one device [context]: each feature's evaluation, by key.
-Map<String, Evaluation> evaluateAll(Ruleset ruleset, Map<String, Object?> context) =>
-    {for (final key in ruleset.features.keys) key: evaluateFeature(ruleset, key, context)};
+Map<String, Evaluation> evaluateAll(Ruleset ruleset, Map<String, Object?> context) {
+  final known = <String, Evaluation?>{};
+  return {for (final key in ruleset.features.keys) key: evaluateFeature(ruleset, key, context, known)};
+}

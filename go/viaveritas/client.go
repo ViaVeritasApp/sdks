@@ -3,6 +3,7 @@ package viaveritas
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -74,10 +75,12 @@ const deviceKey = "vv:device_id"
 // sent in batches.
 //
 // Make one per app and key, and hand it to each feature. Events are queued per route and sent in batches of at most
-// 500: every FlushInterval (10 s), at once when FlushAt (50) wait, and when the app leaves the screen. They are kept in
-// storage (at most 1000 per route, none older than 7 days), so a closed app sends them on its next start. A batch the
-// network or the server failed is tried again later (1 s doubling to a minute, or as the API's Retry-After says); one
-// the API refuses is dropped.
+// 500 and 1 MB: every FlushInterval (10 s), at once when FlushAt (50) wait, and when the app leaves the screen. They
+// are kept in storage (at most 1000 and 1 MB per route, none older than 7 days), so a closed app sends them on its
+// next start; past that a new event is dropped, never one waiting. A batch the network or the server failed is tried
+// again later (1 s doubling to a minute, or as the API's Retry-After says, at most an hour). A batch the API refuses as
+// malformed is split until the one event at fault, alone, is dropped; one the server fails three times running is
+// split the same way. Any other refusal (a bad key) drops the batch.
 //
 // A Client is safe for use by many goroutines. Only [New] returns an error; after it, failures are logged and the SDK
 // goes on with what it holds.
@@ -94,13 +97,14 @@ type Client struct {
 	lifecycle   Lifecycle
 	queue       *eventQueue
 
-	mu      sync.RWMutex
-	device  string
-	user    string
-	attrs   Attributes
-	stops   []func()
-	closed  bool
-	changes listeners[func()]
+	mu         sync.RWMutex
+	device     string
+	user       string
+	attrs      Attributes
+	generation uint64
+	stops      []func()
+	closed     bool
+	changes    listeners[func()]
 }
 
 // New makes the app's connection and starts it: the device id is read from storage (or made and kept), and the
@@ -180,8 +184,8 @@ func New(key string, options Options) (*Client, error) {
 		flushAt = 50
 	}
 	c.queue = &eventQueue{
-		send: func(ctx context.Context, route string, events []map[string]any) error {
-			_, err := c.Request(ctx, http.MethodPost, route, RequestOptions{Body: map[string]any{"events": events}})
+		send: func(ctx context.Context, route string, body json.RawMessage) error {
+			_, err := c.Request(ctx, http.MethodPost, route, RequestOptions{Body: body})
 			return err
 		},
 		storage:    c.storage,
@@ -254,6 +258,7 @@ func (c *Client) Attributes() Attributes {
 func (c *Client) SetUserID(userID string) {
 	c.mu.Lock()
 	c.user = userID
+	c.generation++
 	c.mu.Unlock()
 	c.emit()
 }
@@ -278,6 +283,7 @@ func (c *Client) SetAttributes(patch Attributes) {
 		}
 	}
 	c.attrs = next
+	c.generation++
 	c.mu.Unlock()
 	c.emit()
 }
@@ -285,14 +291,29 @@ func (c *Client) SetAttributes(patch Attributes) {
 // Context is the device as the rules see it, what an evaluation sends: the attributes, with user_id when a user is
 // set, and device_id.
 func (c *Client) Context() Attributes {
-	out := c.Attributes()
+	out, _ := c.contextAt()
+	return out
+}
+
+// contextAt is the context and its generation, which every change of the user or the attributes moves on.
+func (c *Client) contextAt() (Attributes, uint64) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	out := make(Attributes, len(c.attrs)+2)
+	for name, value := range c.attrs {
+		out[name] = value
+	}
 	if c.user != "" {
 		out["user_id"] = c.user
 	}
 	out["device_id"] = c.device
-	return out
+	return out, c.generation
+}
+
+func (c *Client) contextGeneration() uint64 {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.generation
 }
 
 // OnContextChange calls listener after each [Client.SetUserID] and [Client.SetAttributes], until the function it
@@ -330,7 +351,10 @@ func (c *Client) Request(ctx context.Context, method, path string, options Reque
 // feature's own calls instead ([Experiments.Track]).
 //
 // The event is stamped with the device's id, the user's id and the time, unless it carries its own, and must hold
-// only the fields the route takes: the API refuses a batch with any other. Nothing is queued after [Client.Close].
+// only the fields the route takes: the API refuses a batch with any other. One without a device_id of 1 to 255
+// characters, that can't be written as JSON, or over 32 KB is dropped with a warning; a user_id that isn't 1 to 255
+// characters is left out. A route holds at most 1000 events and 1 MB: past it a new event is dropped, never one
+// waiting. Nothing is queued after [Client.Close].
 func (c *Client) Enqueue(route string, event map[string]any) {
 	c.mu.RLock()
 	if c.closed {

@@ -76,7 +76,12 @@ type version struct {
 	pre  []string
 }
 
+const maxVersionLength = 256
+
 func parseVersion(input string) (version, bool) {
+	if textLength(input) > maxVersionLength {
+		return version{}, false
+	}
 	text := strings.TrimSpace(input)
 	if strings.HasPrefix(text, "v") || strings.HasPrefix(text, "V") {
 		text = text[1:]
@@ -146,8 +151,8 @@ func CompareVersions(a, b string) (order int, ok bool) {
 		pn, qn := digitsOnly.MatchString(p), digitsOnly.MatchString(q)
 		switch {
 		case pn && qn:
-			if diff := JSNumber(p) - JSNumber(q); diff != 0 {
-				return sign(diff), true
+			if diff := compareDigits(p, q); diff != 0 {
+				return diff, true
 			}
 		case pn != qn:
 			if pn {
@@ -162,6 +167,21 @@ func CompareVersions(a, b string) (order int, ok bool) {
 		}
 	}
 	return 0, true
+}
+
+// compareDigits compares two runs of digits exactly, however many: a number's parse would round long ones together.
+func compareDigits(a, b string) int {
+	x := strings.TrimLeft(a, "0")
+	y := strings.TrimLeft(b, "0")
+	switch {
+	case len(x) != len(y):
+		return sign(float64(len(x) - len(y)))
+	case x == y:
+		return 0
+	case x < y:
+		return -1
+	}
+	return 1
 }
 
 func sign(number float64) int {
@@ -409,10 +429,13 @@ type Evaluation struct {
 	Variant      string `json:"variant,omitempty"`
 }
 
+// The longest text a context takes: a value an app passes beyond it is absent here as on the API.
+const maxText = 1024
+
 // attributeValue is an attribute as its type reads it: a string, a float64 or a bool; ok is false when it is missing,
-// empty, or not of that type.
+// empty, too long, or not of that type.
 func attributeValue(kind string, raw any) (any, bool) {
-	if raw == nil || raw == "" {
+	if text, isText := raw.(string); raw == nil || isText && (text == "" || textLength(text) > maxText) {
 		return nil, false
 	}
 	switch kind {
@@ -484,46 +507,60 @@ func equalAttribute(kind string, actual, expected any) bool {
 // Matches says whether the context is in the node's audience. A comparison with an attribute the device didn't send
 // never holds (neq included); exists is how to ask for one, and not for its absence.
 func Matches(node *Node, context map[string]any, ruleset *Ruleset) bool {
-	return matches(node, context, ruleset, 0)
+	result, decided := match(node, context, ruleset, 0)
+	return decided && result
 }
 
-func matches(node *Node, context map[string]any, ruleset *Ruleset, depth int) bool {
+// match answers decided false for a node deeper than 8 levels, which fails the whole condition, so not and nin_segment
+// can't turn it around.
+func match(node *Node, context map[string]any, ruleset *Ruleset, depth int) (result bool, decided bool) {
 	if node == nil {
-		return true
+		return true, true
 	}
 	if depth > 8 {
-		return false
+		return false, false
 	}
 
 	switch node.which() {
 	case "all":
 		for _, it := range node.All {
-			if !matches(it, context, ruleset, depth+1) {
-				return false
+			if result, decided := match(it, context, ruleset, depth+1); !decided || !result {
+				return result, decided
 			}
 		}
-		return true
+		return true, true
 	case "any":
 		for _, it := range node.Any {
-			if matches(it, context, ruleset, depth+1) {
-				return true
+			if result, decided := match(it, context, ruleset, depth+1); !decided || result {
+				return result, decided
 			}
 		}
-		return false
+		return false, true
 	case "not":
-		return !matches(node.Not, context, ruleset, depth+1)
+		result, decided := match(node.Not, context, ruleset, depth+1)
+		if !decided {
+			return false, false
+		}
+		return !result, true
 	case "segment":
 		segment, ok := ruleset.Segments[node.SegmentID]
 		if !ok || segment == nil {
-			return false
+			return false, true
 		}
-		inside := matches(segment, context, ruleset, depth+1)
+		inside, decided := match(segment, context, ruleset, depth+1)
+		if !decided {
+			return false, false
+		}
 		if node.Operator == "in_segment" {
-			return inside
+			return inside, true
 		}
-		return !inside
+		return !inside, true
 	}
 
+	return matchAttribute(node, context, ruleset), true
+}
+
+func matchAttribute(node *Node, context map[string]any, ruleset *Ruleset) bool {
 	kind, known := ruleset.Attributes[node.Attribute]
 	actual, present := attributeValue(kind, context[node.Attribute])
 	if node.Operator == "exists" {
@@ -589,10 +626,23 @@ func matches(node *Node, context map[string]any, ruleset *Ruleset, depth int) bo
 // feature is off or a prerequisite fails, else the first rule that takes the device, else the default. A feature the
 // ruleset doesn't serve is unknown, nil: the app keeps the fallback its code holds.
 func EvaluateFeature(ruleset *Ruleset, key string, context map[string]any) Evaluation {
-	return evaluateFeature(ruleset, key, context, nil)
+	return evaluateFeature(ruleset, key, context, map[string]*Evaluation{})
 }
 
-func evaluateFeature(ruleset *Ruleset, key string, context map[string]any, chain []string) Evaluation {
+// evaluateFeature works each feature out once per evaluation: known holds what this device was already given, nil
+// while a feature is being worked out, so one that asks for itself is never met.
+func evaluateFeature(ruleset *Ruleset, key string, context map[string]any, known map[string]*Evaluation) Evaluation {
+	if given := known[key]; given != nil {
+		return *given
+	}
+
+	known[key] = nil
+	evaluation := evaluate(ruleset, key, context, known)
+	known[key] = &evaluation
+	return evaluation
+}
+
+func evaluate(ruleset *Ruleset, key string, context map[string]any, known map[string]*Evaluation) Evaluation {
 	feature, ok := ruleset.Features[key]
 	if !ok || feature == nil {
 		return Evaluation{Reason: ReasonUnknown}
@@ -609,15 +659,16 @@ func evaluateFeature(ruleset *Ruleset, key string, context map[string]any, chain
 	}
 
 	for _, prerequisite := range feature.Prerequisites {
-		met := !contains(chain, prerequisite.Key) &&
-			CanonicalJSON(evaluateFeature(ruleset, prerequisite.Key, context, append(append([]string{}, chain...), key)).Value) == CanonicalJSON(prerequisite.Value)
+		given, seen := known[prerequisite.Key]
+		met := !(seen && given == nil) &&
+			CanonicalJSON(evaluateFeature(ruleset, prerequisite.Key, context, known).Value) == CanonicalJSON(prerequisite.Value)
 		if !met {
 			return Evaluation{Value: feature.Default, Reason: ReasonPrerequisite}
 		}
 	}
 
 	for _, rule := range feature.Rules {
-		if !matches(rule.Conditions, context, ruleset, 0) {
+		if !Matches(rule.Conditions, context, ruleset) {
 			continue
 		}
 		if rule.Type == "force" {
@@ -629,7 +680,7 @@ func evaluateFeature(ruleset *Ruleset, key string, context map[string]any, chain
 			by = "device_id"
 		}
 		raw := context[by]
-		if raw == nil || raw == "" {
+		if !isScalar(raw) || raw == "" {
 			continue
 		}
 		id := jsText(raw)
@@ -650,6 +701,16 @@ func evaluateFeature(ruleset *Ruleset, key string, context map[string]any, chain
 	}
 
 	return Evaluation{Value: feature.Default, Reason: ReasonDefault}
+}
+
+// isScalar says whether a value is text, a number or yes or no.
+func isScalar(value any) bool {
+	switch value.(type) {
+	case string, bool:
+		return true
+	}
+	_, isNumber := toNumber(value)
+	return isNumber
 }
 
 // AssignVariant is the variant a device gets, or nil when the experiment doesn't take it: held out, outside its layer
@@ -686,19 +747,11 @@ func AssignVariant(ruleset *Ruleset, experiment *RulesetExperiment, id string) *
 // EvaluateAll is every feature the ruleset serves, for one device.
 func EvaluateAll(ruleset *Ruleset, context map[string]any) map[string]Evaluation {
 	out := make(map[string]Evaluation, len(ruleset.Features))
+	known := map[string]*Evaluation{}
 	for key := range ruleset.Features {
-		out[key] = EvaluateFeature(ruleset, key, context)
+		out[key] = evaluateFeature(ruleset, key, context, known)
 	}
 	return out
-}
-
-func contains(list []string, item string) bool {
-	for _, it := range list {
-		if it == item {
-			return true
-		}
-	}
-	return false
 }
 
 // textLength is a text's length as JavaScript counts it (UTF-16 code units), which the API's limits are in.

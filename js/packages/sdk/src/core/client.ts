@@ -105,12 +105,15 @@ export interface ViaVeritasOptions {
 
 const DEVICE_KEY = 'vv:device_id';
 
-function randomId(): string {
+function randomId(logger: Logger): string {
     const crypto = globalThis.crypto as Crypto | undefined;
     if (crypto?.randomUUID) return crypto.randomUUID();
     const bytes = new Uint8Array(16);
     if (crypto?.getRandomValues) crypto.getRandomValues(bytes);
-    else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+    else {
+        logger.warn('no Web Crypto here: the device id is made with Math.random, which can be guessed; pass `deviceId`, or add `crypto.getRandomValues`');
+        for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     const hex = [...bytes].map((it) => it.toString(16).padStart(2, '0')).join('');
@@ -128,11 +131,16 @@ function detectedAttributes(): TAttributes {
  * One app's connection to ViaVeritas, shared by every feature it uses ({@link Experiments}, and those to come): its key,
  * the device's id kept on the device, what describes the device, and one queue of events sent in batches.
  *
- * Make one per app and key, and hand it to each feature. Events are queued per route and sent in batches of at most
- * 500: every `flushInterval` (10 s), at once when `flushAt` (50) wait, and when the app leaves the screen (with
- * `keepalive` in a browser). They are kept in storage (at most 1000 per route, none older than 7 days), so a closed app
- * sends them on its next start. A batch the network or the server failed is tried again later (1 s doubling to a
- * minute, or as the API's `Retry-After` says); one the API refuses is dropped.
+ * Make one per app and key, and hand it to each feature. Events are checked against what the API takes before they are
+ * queued (one without a `device_id` of 1 to 255 characters, that can't be written as JSON, or over 32 KB is dropped and
+ * logged; a `user_id` over 255 characters is left out), queued per route and sent in batches of at most 500 events and
+ * 1 MB: every `flushInterval` (10 s), at once when `flushAt` (50) wait, and when the app leaves the screen (with
+ * `keepalive` in a browser). They are kept in storage (at most 1000 events and 1 MB per route, none older than 7 days),
+ * so a closed app sends them on its next start; past that, a new event is dropped, never one already waiting. A batch the
+ * network or the server failed is tried again later (1 s doubling to a minute, or as the API's `Retry-After` says, an
+ * hour at most). One the API refuses as malformed is split until the one event refused alone is dropped; one the server
+ * fails three times running is split the same way, and the one event a split leaves is dropped only once other events
+ * got through since the split began. Any other refusal drops the batch.
  *
  * Only the constructor throws. After it, failures are logged and the SDK goes on with what it holds.
  *
@@ -217,10 +225,10 @@ export class ViaVeritas {
         if (!this.device) {
             try {
                 const kept = await this.storage.get(DEVICE_KEY);
-                this.device = kept || randomId();
+                this.device = kept || randomId(this.logger);
                 if (!kept) await this.storage.set(DEVICE_KEY, this.device);
             } catch (error) {
-                this.device = randomId();
+                this.device = randomId(this.logger);
                 this.logger.warn('could not keep the device id', error);
             }
         }
@@ -342,7 +350,9 @@ export class ViaVeritas {
      * @param options - `body`, sent as JSON; `etag`, sent as `If-None-Match`; `keepalive`, for a request that must
      * outlive the page.
      * @returns The status, the parsed body (null for a `304` or an empty body) and the `ETag`.
-     * @throws {@link ViaVeritasError} for any answer but a 2xx or a `304`, and for the network (status 0).
+     * @throws {@link ViaVeritasError} for any answer but a 2xx or a `304`, and for the network (status 0): a timeout
+     * (`timeout` covers the answer's body too) or an answer over 10 MB. A `body` that can't be written as JSON throws
+     * its own error, and nothing is sent.
      */
     async request<T>(method: 'GET' | 'POST', path: string, options: {body?: unknown; etag?: string | null; keepalive?: boolean} = {}) {
         const headers = options.etag ? {...this.headers, 'if-none-match': `"${options.etag}"`} : this.headers;
@@ -353,8 +363,10 @@ export class ViaVeritas {
      * Queues an event for a route, sent with the next batch: how a feature records its events. Apps use the feature's
      * own calls instead ({@link Experiments.track}).
      *
-     * The event is stamped with the device's id, the user's id and the time, unless it carries its own. Nothing is
-     * queued after {@link ViaVeritas.close}.
+     * The event is stamped with the device's id, the user's id and the time, unless it carries its own. It is then
+     * checked: one whose `device_id` isn't text of 1 to 255 characters, that can't be written as JSON, or over 32 KB is
+     * dropped and logged, and a `user_id` that isn't text of 1 to 255 characters is left out. Nothing is queued after
+     * {@link ViaVeritas.close}, nor past 1000 events or 1 MB waiting for the route.
      *
      * @param route - Where the batch goes (`experiments/v1/events`).
      * @param event - The event's fields, only those the route takes: the API refuses a batch with any other.

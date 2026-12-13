@@ -3,6 +3,8 @@ package app.viaveritas.experiments
 import app.viaveritas.core.AppKey
 import app.viaveritas.core.Scalar
 import app.viaveritas.core.ViaVeritas
+import app.viaveritas.core.isDeviceId
+import app.viaveritas.core.isJsSpace
 import app.viaveritas.core.scalar
 import app.viaveritas.core.textOrNull
 import app.viaveritas.experiments.engine.Evaluation
@@ -31,8 +33,11 @@ import java.time.ZoneOffset
  *
  * A device's context is a map of its attributes. Nothing is filled in for it: not the client's own attributes, not the
  * API's `platform` or `country`. Give each device what its rules target: `device_id` (required: what buckets it and
- * counts it; without it the value is still answered, but nothing is counted or reported), `user_id`, `platform`,
- * `country`, `language`, `app_version`, `os_version` and the app's own.
+ * counts it), `user_id`, `platform`, `country`, `language`, `app_version`, `os_version` and the app's own.
+ *
+ * The `device_id` must be an id your server issued or authenticated, never one a request makes up: every new one counts
+ * toward the organization's monthly devices. Without one of 1 to 255 characters the value is still answered, but nothing
+ * is counted, reported or tracked for it.
  *
  * ```kotlin
  * val flags = LocalExperiments(ViaVeritas(System.getenv("VIAVERITAS_SERVER_KEY")))
@@ -125,7 +130,7 @@ public class LocalExperiments(
 
     private fun read(key: String, context: Map<String, JsonElement>): JsonElement? {
         val evaluation = evaluate(key, context)
-        val deviceId = (context["device_id"].scalar() as? Scalar.Text)?.value ?: return evaluation.value
+        val deviceId = deviceIdOf(context) ?: return evaluation.value
         val (first, report) = synchronized(this) {
             val today = LocalDate.now(ZoneOffset.UTC)
             if (today != seenDay || seen.size >= SEEN_MAX) {
@@ -137,15 +142,18 @@ public class LocalExperiments(
             if (exposed.size >= SEEN_MAX) exposed.clear()
             seen.add(deviceId) to (evaluation.reason == "experiment" && experiment != null && variant != null && exposed.add("$deviceId:$key:$experiment:$variant"))
         }
-        if (first) client.enqueue(EVENTS_ROUTE, mapOf("type" to JsonPrimitive("identify")) + device(context))
-        if (report) client.enqueue(EVENTS_ROUTE, exposureEvent(key, evaluation) + device(context))
+        if (first) client.enqueue(EVENTS_ROUTE, mapOf("type" to JsonPrimitive("identify")) + device(deviceId, context))
+        if (report) client.enqueue(EVENTS_ROUTE, exposureEvent(key, evaluation) + device(deviceId, context))
         return evaluation.value
     }
 
-    private fun device(context: Map<String, JsonElement>): Map<String, JsonElement> = buildMap {
+    private fun deviceIdOf(context: Map<String, JsonElement>): String? =
+        (context["device_id"].scalar() as? Scalar.Text)?.value?.takeIf(::isDeviceId)?.trim(::isJsSpace)
+
+    private fun device(deviceId: String, context: Map<String, JsonElement>): Map<String, JsonElement> = buildMap {
         putAll(eventDevice(context))
-        context["device_id"]?.let { put("device_id", it) }
-        context["user_id"].textOrNull?.takeIf { it.isNotEmpty() }?.let { put("user_id", JsonPrimitive(it)) }
+        put("device_id", JsonPrimitive(deviceId))
+        context["user_id"].textOrNull?.takeIf { it.length in 1..255 }?.let { put("user_id", JsonPrimitive(it)) }
     }
 
     /**
@@ -215,14 +223,21 @@ public class LocalExperiments(
      * Records an event of a device that the app's metrics count (`purchase`, `signup`), sent with the next batch.
      *
      * @param context The device it happened on; its `device_id`, `user_id`, `platform`, `app_version`, `os_version`,
-     * `language` and `country` go with the event.
+     * `language` and `country` go with the event. Without a `device_id` of 1 to 255 characters the event is dropped
+     * (logged).
      * @param name The event's name, 1 to 128 characters, as the experiment's metrics name it.
      * @param amount What Sum and Average metrics add up; sent only when finite.
      * @param properties Details of the event: the first 50 are sent, as [Experiments.track] takes them.
      * @throws IllegalArgumentException when [name] is empty or longer than 128 characters.
      */
     public fun track(context: Map<String, JsonElement>, name: String, amount: Double? = null, properties: Map<String, JsonElement> = emptyMap()) {
-        client.enqueue(EVENTS_ROUTE, trackEvent(name, amount, properties) + device(context))
+        val event = trackEvent(name, amount, properties)
+        val deviceId = deviceIdOf(context)
+        if (deviceId == null) {
+            client.logger.warn("event dropped: a device's device_id must be text of 1 to 255 characters")
+            return
+        }
+        client.enqueue(EVENTS_ROUTE, event + device(deviceId, context))
     }
 
     /** Stops asking for the rules again. The rules held still answer; [ViaVeritas.shutdown] sends the events that wait. */
