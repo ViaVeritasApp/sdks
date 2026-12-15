@@ -36,7 +36,7 @@ public struct ViaVeritasOptions {
     public var flushInterval: TimeInterval
     /// Events are sent at once when this many wait (50).
     public var flushAt: Int
-    /// A request gives up after this long (seconds, 10).
+    /// A request gives up after this long (seconds, 10), its answer's body included.
     public var timeout: TimeInterval
     /// Where the SDK says what went wrong; ``QuietLogger`` (errors only, printed) by default.
     public var logger: ViaVeritasLogger
@@ -89,10 +89,13 @@ public struct ViaVeritasOptions {
 /// key, the device's id kept on the device, what describes the device, and one queue of events sent in batches.
 ///
 /// Make one per app and key, and hand it to each feature. Events are queued per route and sent in batches of at most
-/// 500: every ``ViaVeritasOptions/flushInterval`` (10 s), at once when ``ViaVeritasOptions/flushAt`` (50) wait, and when
-/// the app goes to the background. They are kept in storage (at most 1000 per route, none older than 7 days), so a
-/// closed app sends them on its next start. A batch the network or the server failed is tried again later (1 s doubling
-/// to a minute, or as the API's `Retry-After` says); one the API refuses is dropped.
+/// 500 events and 1 MB: every ``ViaVeritasOptions/flushInterval`` (10 s), at once when ``ViaVeritasOptions/flushAt``
+/// (50) wait, and when the app goes to the background. They are kept in storage (at most 1000 events and 1 MB per
+/// route, none older than 7 days), so a closed app sends them on its next start; a full route drops the new event,
+/// never one already waiting. An event without a `device_id` of 1 to 255 characters, that can't be written as JSON, or
+/// over 32 KB is dropped (logged), and a `user_id` over 255 characters is left out. A batch the network or the server
+/// failed is tried again later (1 s doubling to a minute, or as the API's `Retry-After` says, at most an hour); one the
+/// API refuses as malformed is split until the event refused alone is dropped; any other refusal drops the batch.
 ///
 /// It is safe to use from any thread or task. Only the initializer throws: after it, failures are logged and the SDK
 /// goes on with what it holds.
@@ -178,9 +181,9 @@ public final class ViaVeritas: @unchecked Sendable {
         }
 
         queue = EventQueue(
-            send: { [weak self] route, events in
+            send: { [weak self] route, body in
                 guard let self else { return }
-                _ = try await self.request("POST", route, body: .object(["events": .array(events.map(JSONValue.object))]))
+                _ = try await self.send("POST", route, body: body)
             },
             storage: storage,
             storageKey: storageKey("events"),
@@ -285,6 +288,10 @@ public final class ViaVeritas: @unchecked Sendable {
     /// - Returns: The status, the parsed body (nil for a `304` or an empty body) and the `ETag`.
     /// - Throws: ``ViaVeritasError`` for any answer but a 2xx or a `304`, and for the network (status 0).
     public func request(_ method: String, _ path: String, body: JSONValue? = nil, etag: String? = nil) async throws -> HTTPResult {
+        try await send(method, path, body: try body?.data(), etag: etag)
+    }
+
+    private func send(_ method: String, _ path: String, body: Data?, etag: String? = nil) async throws -> HTTPResult {
         let trimmed = path.drop { $0 == "/" }
         guard let url = URL(string: "\(baseURL)/\(trimmed)") else { throw ViaVeritasError(message: "bad URL", status: 0, code: nil, retryAfter: nil) }
         var request = URLRequest(url: url, timeoutInterval: timeout)
@@ -293,15 +300,17 @@ public final class ViaVeritas: @unchecked Sendable {
         if let etag { request.setValue("\"\(etag)\"", forHTTPHeaderField: "If-None-Match") }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try body.data()
+            request.httpBody = body
         }
-        return try await send(transport, request)
+        return try await ViaVeritasSDK.send(transport, request, timeout: timeout)
     }
 
     /// Queues an event for a route, sent with the next batch: how a feature records its events. Apps use the feature's
     /// own calls instead (``Experiments/track(_:amount:properties:)``).
     ///
-    /// The event is stamped with the device's id, the user's id and the time, unless it carries its own. Nothing is
+    /// The event is stamped with the device's id, the user's id and the time, unless it carries its own, then checked
+    /// against what the API takes: one without a `device_id` of 1 to 255 characters, that can't be written as JSON, or
+    /// over 32 KB is dropped (logged), and a `user_id` that isn't text of 1 to 255 characters is left out. Nothing is
     /// queued after ``close()``.
     ///
     /// - Parameters:
@@ -338,8 +347,7 @@ public final class ViaVeritas: @unchecked Sendable {
         guard let cancels else { return }
         cancels.forEach { $0() }
         timer?.cancel()
-        await queue.flush()
-        queue.persist()
+        await queue.close()
     }
 
     /// A storage key of this app's key, so two apps (or environments) on one device never share their state.

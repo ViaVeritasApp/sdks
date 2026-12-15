@@ -7,12 +7,16 @@ import app.viaveritas.core.scalar
 import app.viaveritas.core.textOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
-/** An attribute as its type reads it; null when missing, empty, or not of that type. */
+// The longest text a context takes: a value an SDK's app passes beyond it is absent there as here.
+private const val MAX_TEXT = 1024
+
+/** An attribute as its type reads it; null when missing, empty, too long, or not of that type. */
 internal fun attributeValue(type: String?, raw: JsonElement?): Scalar? {
     val value = raw.scalar() ?: return null
-    if (value == Scalar.Text("")) return null
+    if (value == Scalar.Text("") || (value is Scalar.Text && value.value.length > MAX_TEXT)) return null
     return when (type) {
         "number" -> {
             val number = when (value) {
@@ -56,27 +60,45 @@ private fun equals(type: String, actual: Scalar, expected: JsonElement?) = compa
 
 /**
  * Whether the context is in the node's audience. A comparison with an attribute the device didn't send never holds
- * (`neq` included); `exists` is how to ask for one, and `not` for its absence.
+ * (`neq` included); `exists` is how to ask for one, and `not` for its absence. A node deeper than 8 levels fails the whole
+ * condition.
  *
  * @param node A condition, a segment test, or a group (`all`, `any`, `not`), as JSON; null matches everyone.
  * @param context The device's attributes.
  * @param ruleset The app's rules, for the attributes' types and the segments.
- * @param depth How deep [node] sits; leave it out. Deeper than 8 levels matches no one.
  * @return Whether the device is in the audience.
  */
-public fun matches(node: JsonElement?, context: Map<String, JsonElement>, ruleset: Ruleset, depth: Int = 0): Boolean {
-    if (node == null || node is kotlinx.serialization.json.JsonNull) return true
-    if (depth > 8) return false
+public fun matches(node: JsonElement?, context: Map<String, JsonElement>, ruleset: Ruleset): Boolean = match(node, context, ruleset, 0) == true
+
+// null: a node deeper than 8 levels, which fails the whole condition, so `not` and `nin_segment` can't turn it around.
+private fun match(node: JsonElement?, context: Map<String, JsonElement>, ruleset: Ruleset, depth: Int): Boolean? {
+    if (node == null || node is JsonNull) return true
+    if (depth > 8) return null
     val obj = node as? JsonObject ?: return false
 
-    obj["all"]?.let { all -> return (all as? JsonArray).orEmpty().all { matches(it, context, ruleset, depth + 1) } }
-    obj["any"]?.let { any -> return (any as? JsonArray).orEmpty().any { matches(it, context, ruleset, depth + 1) } }
-    obj["not"]?.let { not -> return !matches(not, context, ruleset, depth + 1) }
+    obj["all"]?.let { all ->
+        for (it in (all as? JsonArray).orEmpty()) {
+            val result = match(it, context, ruleset, depth + 1)
+            if (result != true) return result
+        }
+        return true
+    }
+    obj["any"]?.let { any ->
+        for (it in (any as? JsonArray).orEmpty()) {
+            val result = match(it, context, ruleset, depth + 1)
+            if (result != false) return result
+        }
+        return false
+    }
+    obj["not"]?.let { not ->
+        val result = match(not, context, ruleset, depth + 1) ?: return null
+        return !result
+    }
 
     val operator = obj["operator"].textOrNull
     obj["segment_id"].textOrNull?.let { segmentId ->
         val segment = ruleset.segments[segmentId] ?: return false
-        val inside = matches(segment, context, ruleset, depth + 1)
+        val inside = match(segment, context, ruleset, depth + 1) ?: return null
         return if (operator == "in_segment") inside else !inside
     }
 

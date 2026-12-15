@@ -67,7 +67,8 @@ The whole compiled ruleset of the key's app and environment, for evaluating loca
 ]}
 ```
 
-1 to 500 events. **Only these fields are accepted** (any other refuses the whole batch):
+1 to 500 events, a body of at most 1 MB (`413` past it), each event at most 32 KB as JSON. **Only these fields are
+accepted** (any other refuses the whole batch):
 
 | Field | | |
 |---|---|---|
@@ -88,11 +89,12 @@ A refusal's body is `{"status_code", "message", "message_code", "timestamp", "re
 
 | Status | `message_code` | Meaning | The SDK |
 |---|---|---|---|
-| 400 | (validation) | The body is malformed | Drops the request; logs it |
+| 400 | (validation) | The body is malformed | Events: splits the batch until the event refused alone is dropped; logs it |
+| 413 | | The body is over its limit | Same as 400 |
 | 401 | `app.key-invalid`, `app.key-expired` | Unknown, revoked or expired key | Keeps the values held; logs it |
 | 403 | `app.key-restricted` | A client key used from where it isn't allowed | Same |
 | 403 | `auth.insufficient-perk` | The organization's plan has no experiments | Same |
-| 429 | | Throttled; `Retry-After` in seconds | Waits as told, then retries |
-| 5xx, network | | | Retries with backoff |
+| 429 | | Throttled; `Retry-After` in seconds | Waits as told (at most an hour), then retries |
+| 5xx, network | | | Retries with backoff; events failed three times running are split (`sdk.md`) |
 
 Throttles: `evaluate` and `events` 300 a minute per key and address, `config` 120 a minute per key.

@@ -28,6 +28,9 @@ export interface LocalExperimentsOptions {
  * Nothing is filled in for it: not the client's own attributes, not the API's `platform` or `country`. Give each device
  * what its rules target: `device_id` (required: what buckets it and counts it), `user_id`, `platform`, `country`,
  * `language`, `app_version`, `os_version` and the app's own.
+ *
+ * `device_id` must be an id the app's server issued or authenticated, never one a request makes up (see
+ * {@link LocalExperiments}).
  */
 export type TDeviceContext = TAttributes & {device_id: string};
 
@@ -35,6 +38,13 @@ type TConfigResponse = {version: string; ruleset: TRuleset};
 
 // Devices told to the API today, so each counts once toward the month's devices; forgotten past this many.
 const SEEN_MAX = 50_000;
+const MAX_ID = 255;
+
+const isId = (value: unknown, trim: boolean) => {
+    if (typeof value !== 'string') return false;
+    const length = (trim ? value.trim() : value).length;
+    return length >= 1 && length <= MAX_ID;
+};
 
 /**
  * Feature values evaluated on a server, with a server key: the app's whole ruleset is downloaded (`ETag`, 304 while
@@ -46,6 +56,10 @@ const SEEN_MAX = 50_000;
  * feature, experiment and variant. Before the first download every getter answers its fallback. Never ship a server key
  * in an app.
  *
+ * A device's `device_id` must be an id the server issued or authenticated (a signed-in account's, a session's the server
+ * made), never one taken as a request sends it: every new id counts toward the organization's monthly devices. A
+ * context whose `device_id` isn't text of 1 to 255 characters is evaluated, but not counted, and nothing is sent for it.
+ *
  * @example
  * ```ts
  * import {LocalExperiments, ViaVeritas} from '@viaveritasapp/sdk';
@@ -54,7 +68,7 @@ const SEEN_MAX = 50_000;
  * const flags = new LocalExperiments(client);
  * await flags.ready();
  *
- * const device = {device_id: request.deviceId, user_id: user.id, country: 'GR', plan: user.plan};
+ * const device = {device_id: session.deviceId, user_id: user.id, country: 'GR', plan: user.plan}; // an id the server issued
  * if (flags.getBoolean('new-checkout', false, device)) renderNewCheckout();
  * flags.track(device, 'purchase', {amount: 24.9});
  * ```
@@ -169,6 +183,7 @@ export class LocalExperiments {
 
     private read(key: string, context: TDeviceContext) {
         const evaluation = this.evaluate(key, context);
+        if (!isId(context.device_id, true)) return evaluation.value;
         this.count(context);
         if (evaluation.reason === 'experiment' && evaluation.experiment_id && evaluation.variant) {
             const seen = `${context.device_id}:${key}:${evaluation.experiment_id}:${evaluation.variant}`;
@@ -195,7 +210,7 @@ export class LocalExperiments {
 
     private device(context: TDeviceContext) {
         const user = context.user_id;
-        return {device_id: context.device_id, ...(typeof user === 'string' && user ? {user_id: user} : {}), ...eventDevice(context)};
+        return {device_id: context.device_id, ...(isId(user, false) ? {user_id: user} : {}), ...eventDevice(context)};
     }
 
     /**
@@ -288,9 +303,10 @@ export class LocalExperiments {
      * Records an event of a device that the app's metrics count (`purchase`, `signup`), sent with the next batch.
      *
      * @param context - The device it happened on; its `device_id`, `user_id`, `platform`, `app_version`, `os_version`,
-     * `language` and `country` go with the event.
+     * `language` and `country` go with the event. One whose `device_id` isn't text of 1 to 255 characters sends nothing
+     * (a warning is logged).
      * @param name - The event's name, 1 to 128 characters, as the experiment's metrics name it.
-     * @param options - `amount`, what Sum and Average metrics add up; `properties`, the first 50 of them sent.
+     * @param options - `amount`, what Sum and Average metrics add up; `properties`, the first 50 valid ones sent.
      * @throws Error when `name` is empty or longer than 128 characters.
      * @example
      * ```ts
@@ -298,7 +314,12 @@ export class LocalExperiments {
      * ```
      */
     track(context: TDeviceContext, name: string, options?: TTrackOptions) {
-        this.client.enqueue(EVENTS_ROUTE, {...trackEvent(name, options), ...this.device(context)});
+        const event = trackEvent(name, options);
+        if (!isId(context?.device_id, true)) {
+            this.client.logger.warn(`the event ${name} was dropped: its device_id is not text of 1 to 255 characters`);
+            return;
+        }
+        this.client.enqueue(EVENTS_ROUTE, {...event, ...this.device(context)});
     }
 
     /** Stops asking for the rules again. The rules held still answer; {@link ViaVeritas.close} sends the events that wait. */

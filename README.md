@@ -57,7 +57,7 @@ RELEASING.md          branches, versions, accounts, and how a release is cut
 ## Branches
 
 `dev`, `staging` and `main` match ViaVeritas's environments. A push to `dev` releases `x.y.z-dev.N` (talking to
-`api-dev.`), to `staging` `x.y.z-rc.N` (`api-staging.`), and running "Release tag" on `main` the release (`api.`), in every
+`api-dev.`), to `staging` `x.y.z-rc.N` (`api-staging.`), and a tag `vx.y.z` pushed on `main` the release (`api.`), in every
 language at once. See [RELEASING.md](RELEASING.md).
 
 ## Developing

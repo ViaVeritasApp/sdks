@@ -59,12 +59,15 @@ public enum JSONValue: Hashable, Sendable {
         }
     }
 
-    /// The value as `JSONSerialization` writes it; a whole number is written without a fraction (`5`, not `5.0`).
+    /// The value as `JSONSerialization` writes it; a whole number is written without a fraction (`5`, not `5.0`), and NaN
+    /// or an infinity as null, as JavaScript writes them.
     public var any: Any {
         switch self {
         case .null: return NSNull()
         case let .bool(it): return it
-        case let .number(it): return it.rounded() == it && abs(it) < 9e15 ? NSNumber(value: Int64(it)) : NSNumber(value: it)
+        case let .number(it):
+            guard it.isFinite else { return NSNull() }
+            return it.rounded() == it && abs(it) < 9e15 ? NSNumber(value: Int64(it)) : NSNumber(value: it)
         case let .string(it): return it
         case let .array(it): return it.map(\.any)
         case let .object(it): return it.mapValues(\.any)
@@ -85,7 +88,7 @@ public enum JSONValue: Hashable, Sendable {
     /// - Returns: UTF-8 JSON.
     /// - Throws: `JSONSerialization`'s error when it can't write the value.
     public func data() throws -> Data {
-        try JSONSerialization.data(withJSONObject: any, options: [.fragmentsAllowed])
+        try JSONSerialization.data(withJSONObject: any, options: [.fragmentsAllowed, .withoutEscapingSlashes])
     }
 }
 
@@ -127,8 +130,10 @@ public func jsString(_ number: Double) -> String {
 /// Every text the engine reads as a number goes through it.
 ///
 /// - Parameter text: Any text.
-/// - Returns: The number JavaScript would read: `" 17 "` is 17, `"0x10"` 16, `""` 0, `"abc"` NaN.
+/// - Returns: The number JavaScript would read: `" 17 "` is 17, `"0x10"` 16, `""` 0, `"abc"` NaN; NaN for text longer
+///   than 1024 characters, which no attribute holds.
 public func jsNumber(_ text: String) -> Double {
+    if text.utf16.count > maxNumberText { return .nan }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return 0 }
     if trimmed == "Infinity" || trimmed == "+Infinity" { return .infinity }
@@ -141,6 +146,8 @@ public func jsNumber(_ text: String) -> Double {
     if lower.contains("n") || lower.contains("x") || lower.contains("p") { return .nan }
     return Double(trimmed) ?? .nan
 }
+
+private let maxNumberText = 1024
 
 /// JSON with object keys sorted: how two values are compared (a prerequisite's, a vector's).
 ///

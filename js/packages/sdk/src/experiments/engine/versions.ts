@@ -1,6 +1,9 @@
 type TVersion = {main: number[]; pre: string[]};
 
+const MAX_LENGTH = 256;
+
 function parse(input: string): TVersion | null {
+    if (input.length > MAX_LENGTH) return null;
     let text = input.trim();
     if (text.startsWith('v') || text.startsWith('V')) text = text.slice(1);
     text = text.split('+')[0];
@@ -39,8 +42,8 @@ export function compareVersions(a: string, b: string): number | null {
         const pn = /^\d+$/.test(p);
         const qn = /^\d+$/.test(q);
         if (pn && qn) {
-            const diff = Number(p) - Number(q);
-            if (diff) return Math.sign(diff);
+            const diff = compareDigits(p, q);
+            if (diff) return diff;
         } else if (pn !== qn) {
             return pn ? -1 : 1;
         } else if (p !== q) {
@@ -48,6 +51,14 @@ export function compareVersions(a: string, b: string): number | null {
         }
     }
     return 0;
+}
+
+// Exactly, however many digits: a number's parse would round long ones together.
+function compareDigits(a: string, b: string): number {
+    const x = a.replace(/^0+/, '');
+    const y = b.replace(/^0+/, '');
+    if (x.length !== y.length) return x.length < y.length ? -1 : 1;
+    return x === y ? 0 : x < y ? -1 : 1;
 }
 
 export const isVersion = (value: string) => parse(value) !== null;

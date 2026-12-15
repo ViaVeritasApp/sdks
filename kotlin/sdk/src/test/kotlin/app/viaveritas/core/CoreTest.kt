@@ -149,4 +149,33 @@ class CoreTest {
         assertTrue(jsNumber("1.5f").isNaN())
         assertEquals("""{"a":[true,null,"x"],"b":1}""", canonicalJson(Json.parseToJsonElement("""{"b":1.0,"a":[true,null,"x"]}""")))
     }
+
+    @Test
+    fun `jsNumber reads long text in linear time and nothing past 1024 characters`() {
+        assertEquals(5.0, jsNumber("5."))
+        assertEquals(0.5, jsNumber("+.5"))
+        assertEquals(1500.0, jsNumber("1.5e3"))
+        assertTrue(jsNumber(".").isNaN())
+        assertTrue(jsNumber("1.2.3").isNaN())
+        assertEquals(1e300, jsNumber("1" + "0".repeat(300)))
+        assertTrue(jsNumber("1".repeat(1024) + "x").isNaN())
+        assertTrue(jsNumber("1".repeat(1025)).isNaN())
+        val started = System.nanoTime()
+        repeat(200) { jsNumber("1".repeat(1023) + "x") }
+        assertTrue(System.nanoTime() - started < 2_000_000_000L)
+    }
+
+    @Test
+    fun `an event the API wouldn't take is dropped before it is queued`() = runBlocking {
+        val api = FakeApi { Triple(202, "{}", emptyMap()) }
+        val client = ViaVeritas(key, options(api, userId = "u".repeat(256)))
+        val route = "experiments/v1/events"
+        client.enqueue(route, mapOf("type" to JsonPrimitive("track"), "name" to JsonPrimitive("bad-device"), "device_id" to JsonPrimitive("")))
+        client.enqueue(route, mapOf("type" to JsonPrimitive("track"), "name" to JsonPrimitive("nan"), "amount" to JsonPrimitive(Double.POSITIVE_INFINITY)))
+        client.enqueue(route, mapOf("type" to JsonPrimitive("track"), "name" to JsonPrimitive("huge"), "value" to JsonPrimitive("x".repeat(40_000))))
+        client.enqueue(route, mapOf("type" to JsonPrimitive("track"), "name" to JsonPrimitive("ok")))
+        client.flush()
+        assertEquals(listOf("ok"), api.events.map { it["name"]!!.jsonPrimitive.content })
+        assertNull(api.events[0]["user_id"])
+    }
 }

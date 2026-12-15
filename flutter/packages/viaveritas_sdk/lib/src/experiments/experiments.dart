@@ -9,10 +9,12 @@ import 'events.dart';
 /// (never the rules, nor anyone else's), kept on the device so the next start reads them at once, even offline. Read with
 /// a typed getter and a fallback; reading a value an experiment gave reports the exposure, once per variant.
 ///
-/// On start, the values kept from the last run (when they were this device's) are served at once, then read from the
-/// API. They are read again every `refreshInterval` (5 minutes), when the app comes back to the screen and they are
-/// over [foregroundAfter] (a minute) old, when the user or the attributes change, and on [refresh]. A read that fails
-/// keeps the values held, and nothing it does throws.
+/// On start, the values kept from the last run (when they were this device's and this user's) are served at once, then
+/// read from the API. They are read again every `refreshInterval` (5 minutes), when the app comes back to the screen and
+/// they are over [foregroundAfter] (a minute) old, when the user or the attributes change, and on [refresh]. A read that
+/// fails keeps the values held, and nothing it does throws. A read whose answer comes after the user or the attributes
+/// changed is thrown away and made again, and a change of user drops the values held at once (the getters answer their
+/// fallback) until the new user's are read.
 ///
 /// Use it in apps; on a server, with a server key, use [LocalExperiments].
 ///
@@ -56,14 +58,25 @@ class Experiments {
   final _cleanup = <void Function()>[];
   Map<String, Evaluation> _features = {};
   String? _version;
+  String? _user;
+  int _generation = 0;
   DateTime _readAt = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _timer;
   Future<void>? _loading;
 
+  static const _reads = 5;
+
   Future<void> _start() async {
     await client.ready();
     await _restore();
-    _cleanup.add(client.onContextChange(() => unawaited(refresh())));
+    _cleanup.add(client.onContextChange(() {
+      _generation += 1;
+      if (client.userId != _user) {
+        _user = client.userId;
+        _apply({}, null);
+      }
+      unawaited(refresh());
+    }));
     _cleanup.add(client.onForeground(() {
       if (DateTime.now().difference(_readAt) > foregroundAfter) unawaited(refresh());
     }));
@@ -81,29 +94,42 @@ class Experiments {
   /// ```
   Future<void> ready({Duration timeout = const Duration(seconds: 3)}) => _starting.timeout(timeout, onTimeout: () {}).catchError((_) {});
 
-  /// Reads the values again now, without waiting for the interval. A call made while a read is under way shares it.
+  /// Reads the values again now, without waiting for the interval. A call made while a read is under way shares it, and
+  /// one whose answer comes after the user or the attributes changed is made again, so it completes with the values of
+  /// the context as it is now.
   ///
   /// It never fails: on failure the values held stay, and the failure is logged.
   Future<void> refresh() => _loading ??= _load().whenComplete(() => _loading = null);
 
   Future<void> _load() async {
-    try {
-      final context = client.context();
-      final response = await client.request('POST', 'experiments/v1/evaluate', body: {'context': context});
-      final body = response.body;
-      if (body is! Map<String, dynamic>) return;
-      _readAt = DateTime.now();
-      _apply(_parse(body['features']), body['version'] as String?);
-      await client.storage.set(
-          client.storageKey('experiments'),
-          jsonEncode({
-            'device_id': context['device_id'],
-            'version': _version,
-            'features': _features.map((key, value) => MapEntry(key, value.toJson())),
-          }));
-    } catch (error) {
-      client.logger.warn('could not read the feature values; keeping those held: $error');
+    for (var read = 0; read < _reads; read++) {
+      final generation = _generation;
+      try {
+        final context = client.context();
+        final response = await client.request('POST', 'experiments/v1/evaluate', body: {'context': context});
+        if (generation != _generation) continue;
+        final body = response.body;
+        if (body is! Map<String, dynamic>) return;
+        _readAt = DateTime.now();
+        _user = context['user_id'] as String?;
+        _apply(_parse(body['features']), body['version'] as String?);
+        await client.storage.set(
+            client.storageKey('experiments'),
+            jsonEncode({
+              'device_id': context['device_id'],
+              'user_id': _user,
+              'version': _version,
+              'features': _features.map((key, value) => MapEntry(key, value.toJson())),
+            }));
+        if (generation != _generation) continue;
+        return;
+      } catch (error) {
+        if (generation != _generation) continue;
+        client.logger.warn('could not read the feature values; keeping those held: $error');
+        return;
+      }
     }
+    client.logger.warn('the user or the attributes kept changing during the read; keeping the values held');
   }
 
   Map<String, Evaluation> _parse(Object? features) => {
@@ -113,10 +139,11 @@ class Experiments {
       };
 
   Future<void> _restore() async {
+    _user = client.userId;
     try {
       final saved = await client.storage.get(client.storageKey('experiments'));
       final kept = saved == null ? null : jsonDecode(saved);
-      if (kept is Map<String, dynamic> && kept['device_id'] == client.deviceId) {
+      if (kept is Map<String, dynamic> && kept['device_id'] == client.deviceId && kept['user_id'] == client.userId) {
         _apply(_parse(kept['features']), kept['version'] as String?);
       }
     } catch (error) {
@@ -215,9 +242,9 @@ class Experiments {
   /// Records an event the app's metrics count (`purchase`, `signup`), sent with the next batch.
   ///
   /// [name] is 1 to 128 characters, as the experiment's metrics name it. [amount] is what Sum and Average metrics add up
-  /// (a price, a duration), sent only when finite. [properties] are the event's details: the first 50 are sent, each
-  /// name 1 to 64 characters and each value text (up to 1024 characters), a number, a boolean or null; the API refuses
-  /// the whole batch over one that isn't.
+  /// (a price, a duration), sent only when finite. [properties] are the event's details: the first 50 that fit are sent,
+  /// each name 1 to 64 characters and each value text (up to 1024 characters), a finite number, a boolean or null; any
+  /// other is left out.
   ///
   /// The event carries the device's id, the user's id, the time, and the device's `platform`, `app_version`,
   /// `os_version`, `language` and `country` (never the app's own attributes).

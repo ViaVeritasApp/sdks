@@ -4,6 +4,7 @@ import app.viaveritas.core.AppKey
 import app.viaveritas.core.ViaVeritas
 import app.viaveritas.core.textOrNull
 import app.viaveritas.experiments.engine.Evaluation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -24,10 +25,12 @@ import java.util.Collections
  * (never the rules, nor anyone else's), kept on the device so the next start reads them at once, even offline. Read with
  * a typed getter and a fallback; reading a value an experiment gave reports the exposure, once per variant.
  *
- * On start, the values kept from the last run (when they were this device's) are served at once, then read from the API.
- * They are read again every [refreshIntervalMs] (5 minutes), when the app comes back to the screen and they are over
- * [foregroundAfterMs] (a minute) old, when the user or the attributes change, and on [refresh]. A read that fails keeps
- * the values held, and nothing it does throws.
+ * On start, the values kept from the last run (when they were this device's and this user's) are served at once, then
+ * read from the API. They are read again every [refreshIntervalMs] (5 minutes), when the app comes back to the screen
+ * and they are over [foregroundAfterMs] (a minute) old, when the user or the attributes change, and on [refresh]. A read
+ * that fails keeps the values held, and nothing it does throws. A read whose answer comes after the user or the
+ * attributes changed is made again, so one user's values never reach another; a change of user drops the values held at
+ * once (the getters answer their fallback) until the new user's are read.
  *
  * It is safe to use from any thread. Its reads run on the client's [ViaVeritas.scope], so [onChange] listeners are
  * called off the main thread. Use it in apps; on a server, with a server key, use [LocalExperiments].
@@ -66,11 +69,17 @@ public class Experiments(
     private val first = CompletableDeferred<Unit>()
     private val cleanup = mutableListOf<() -> Unit>()
     private val timer: Job?
+    private var generation = 0L
+    private var user: String? = client.userId
+    @Volatile private var lastRead = -1L
 
     init {
         require(client.keyKind == AppKey.Kind.CLIENT) { "ViaVeritas: Experiments takes a client key (vvpk_…); a server key evaluates with LocalExperiments" }
         restore()
-        cleanup += client.onContextChange { client.scope.launch { refresh() } }
+        cleanup += client.onContextChange {
+            contextChanged()
+            client.scope.launch { refresh() }
+        }
         cleanup += client.onForeground { if (System.currentTimeMillis() - readAt > foregroundAfterMs) client.scope.launch { refresh() } }
         timer = if (refreshIntervalMs > 0) client.scope.launch {
             while (isActive) {
@@ -106,40 +115,74 @@ public class Experiments(
 
     /**
      * Reads the values again now, without waiting for the interval. A call made while a read is under way waits for it
-     * instead of starting another. It never throws: on failure the values held stay, and the failure is logged.
+     * instead of starting another, and reads again after it when the user or the attributes changed since that read
+     * began. It never throws: on failure the values held stay, and the failure is logged.
      */
     public suspend fun refresh() {
-        if (loading.isLocked) return loading.withLock { }
+        val wanted = synchronized(this) { generation }
+        if (loading.isLocked) return loading.withLock { if (lastRead < wanted) load() }
         loading.withLock { load() }
     }
 
     private suspend fun load() {
-        try {
-            val context = client.context()
-            val response = client.request("POST", "experiments/v1/evaluate", JsonObject(mapOf("context" to JsonObject(context))))
-            val body = response.body as? JsonObject ?: return
-            val next = (body["features"] as? JsonObject).orEmpty().mapNotNull { (key, it) -> Evaluation.fromJson(it)?.let { evaluation -> key to evaluation } }.toMap()
-            readAt = System.currentTimeMillis()
-            apply(next, body["version"].textOrNull)
-            val kept = JsonObject(mapOf(
-                "device_id" to JsonPrimitive(client.deviceId),
-                "version" to (version?.let(::JsonPrimitive) ?: JsonNull),
-                "features" to JsonObject(next.mapValues { it.value.toJson() }),
-            ))
-            runCatching { client.storage.set(client.storageKey("experiments"), kept.toString()) }
-        } catch (error: Exception) {
-            client.logger.warn("could not read the feature values; keeping those held: ${error.message}")
+        repeat(MAX_TRIES) {
+            val read = synchronized(this) { generation }
+            try {
+                val context = client.context()
+                val response = client.request("POST", "experiments/v1/evaluate", JsonObject(mapOf("context" to JsonObject(context))))
+                val body = response.body as? JsonObject
+                if (body == null) {
+                    lastRead = read
+                    return
+                }
+                val next = (body["features"] as? JsonObject).orEmpty().mapNotNull { (key, it) -> Evaluation.fromJson(it)?.let { evaluation -> key to evaluation } }.toMap()
+                val nextVersion = body["version"].textOrNull
+                if (!apply(next, nextVersion, read)) return@repeat
+                readAt = System.currentTimeMillis()
+                lastRead = read
+                val kept = JsonObject(mapOf(
+                    "device_id" to JsonPrimitive(client.deviceId),
+                    "user_id" to (context["user_id"] ?: JsonNull),
+                    "version" to (nextVersion?.let(::JsonPrimitive) ?: JsonNull),
+                    "features" to JsonObject(next.mapValues { it.value.toJson() }),
+                ))
+                runCatching { client.storage.set(client.storageKey("experiments"), kept.toString()) }
+                return
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                lastRead = read
+                client.logger.warn("could not read the feature values; keeping those held: ${error.message}")
+                return
+            }
         }
+        client.logger.warn("the user or the attributes kept changing while the feature values were read; keeping those held")
     }
 
     private fun restore() {
         val kept = runCatching { client.storage.get(client.storageKey("experiments"))?.let { Json.parseToJsonElement(it) as? JsonObject } }.getOrNull() ?: return
-        if (kept["device_id"].textOrNull != client.deviceId) return
-        apply((kept["features"] as? JsonObject).orEmpty().mapNotNull { (key, it) -> Evaluation.fromJson(it)?.let { evaluation -> key to evaluation } }.toMap(), kept["version"].textOrNull)
+        if (kept["device_id"].textOrNull != client.deviceId || kept["user_id"].textOrNull != client.userId) return
+        apply((kept["features"] as? JsonObject).orEmpty().mapNotNull { (key, it) -> Evaluation.fromJson(it)?.let { evaluation -> key to evaluation } }.toMap(), kept["version"].textOrNull, generation)
     }
 
-    private fun apply(next: Map<String, Evaluation>, nextVersion: String?) {
+    private fun contextChanged() {
+        val dropped = synchronized(this) {
+            generation += 1
+            val now = client.userId
+            if (now == user) return@synchronized emptyList()
+            user = now
+            val keys = features.keys.sorted()
+            features = emptyMap()
+            version = null
+            keys
+        }
+        listeners.emit(dropped)
+    }
+
+    /** Takes the values a read for context [read] answered; false when the context changed since. */
+    private fun apply(next: Map<String, Evaluation>, nextVersion: String?, read: Long): Boolean {
         val changed = synchronized(this) {
+            if (read != generation) return false
             val keys = next.keys + features.keys
             val changed = keys.filter { next[it] != features[it] }.sorted()
             features = next
@@ -147,6 +190,7 @@ public class Experiments(
             changed
         }
         listeners.emit(changed)
+        return true
     }
 
     /**
@@ -280,8 +324,8 @@ public class Experiments(
      *
      * @param name The event's name, 1 to 128 characters, as the experiment's metrics name it.
      * @param amount What Sum and Average metrics add up (a price, a duration); sent only when finite.
-     * @param properties Details of the event: the first 50 are sent. Each name is 1 to 64 characters and each value
-     * text (up to 1024 characters), a number, yes or no, or null; the API refuses the whole batch over one that isn't.
+     * @param properties Details of the event: the first 50 the API takes are sent, each a name of 1 to 64 characters and
+     * a value that is text (up to 1024 characters), a finite number, yes or no, or null; any other is left out.
      * @throws IllegalArgumentException when [name] is empty or longer than 128 characters.
      */
     public fun track(name: String, amount: Double? = null, properties: Map<String, JsonElement> = emptyMap()) {
@@ -310,5 +354,9 @@ public class Experiments(
         timer?.cancel()
         cleanup.forEach { it() }
         cleanup.clear()
+    }
+
+    private companion object {
+        const val MAX_TRIES = 5
     }
 }

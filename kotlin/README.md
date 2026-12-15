@@ -109,7 +109,23 @@ val flags = LocalExperiments(ViaVeritas(System.getenv("VIAVERITAS_SERVER_KEY")))
 flags.ready()
 val device = mapOf("device_id" to JsonPrimitive(deviceId), "country" to JsonPrimitive("GR"))
 if (flags.getBoolean("new-checkout", false, device)) { /* … */ }
+flags.track(device, "purchase", amount = 24.9)
 ```
+
+The `device_id` must be an id your server issued or authenticated, never one a request makes up: every new one counts
+toward the organization's monthly devices. A context without a `device_id` of 1 to 255 characters still gets its
+values, but nothing is counted, reported or tracked for it. A `user_id` goes into events only when it is 1 to 255
+characters.
+
+## Events
+
+Events are checked against what the API takes before they are queued. One without a `device_id` of 1 to 255
+characters, one that can't be written as JSON (a NaN or an infinite number) or one over 32 KB is dropped and logged.
+`track` keeps the first 50 properties whose name is 1 to 64 characters and whose value is text of at most 1024
+characters, a finite number, yes or no, or null; it leaves out the others.
+
+A route holds at most 1000 events and 1 MB. When it is full, the new event is dropped and the events already waiting
+stay. A batch the API refuses as malformed is split until the one bad event is dropped alone.
 
 `client.shutdown()` sends what waits; `close()` stops at once and keeps it for the next start.
 

@@ -235,6 +235,26 @@
       "a": "1..0",
       "b": "1.0",
       "compare": null
+    },
+    {
+      "a": "1.0.0-rc.99999999999999999999",
+      "b": "1.0.0-rc.99999999999999999998",
+      "compare": 1
+    },
+    {
+      "a": "1.0.0-rc.007",
+      "b": "1.0.0-rc.7",
+      "compare": 0
+    },
+    {
+      "a": "1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "b": "1.0.0",
+      "compare": -1
+    },
+    {
+      "a": "1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "b": "1.0.0",
+      "compare": null
     }
   ],
   "evaluate": {
@@ -673,6 +693,74 @@
               "value": "fallback"
             }
           ]
+        },
+        "too_deep_not": {
+          "type": "boolean",
+          "default": false,
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-deep-not",
+              "type": "force",
+              "conditions": {
+                "not": {
+                  "all": [
+                    {
+                      "all": [
+                        {
+                          "all": [
+                            {
+                              "all": [
+                                {
+                                  "all": [
+                                    {
+                                      "all": [
+                                        {
+                                          "all": [
+                                            {
+                                              "all": [
+                                                {
+                                                  "attribute": "plan",
+                                                  "operator": "exists"
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              "value": true
+            }
+          ]
+        },
+        "too_deep_segment": {
+          "type": "boolean",
+          "default": false,
+          "enabled": true,
+          "prerequisites": [],
+          "rules": [
+            {
+              "id": "r-deep-seg",
+              "type": "force",
+              "conditions": {
+                "operator": "nin_segment",
+                "segment_id": "seg-deep"
+              },
+              "value": true
+            }
+          ]
         }
       },
       "segments": {
@@ -680,6 +768,42 @@
           "attribute": "age",
           "operator": "gte",
           "value": 18
+        },
+        "seg-deep": {
+          "all": [
+            {
+              "all": [
+                {
+                  "all": [
+                    {
+                      "all": [
+                        {
+                          "all": [
+                            {
+                              "all": [
+                                {
+                                  "all": [
+                                    {
+                                      "all": [
+                                        {
+                                          "attribute": "plan",
+                                          "operator": "exists"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       },
       "overrides": {
@@ -1189,6 +1313,47 @@
         "feature": "exp_all",
         "context": {},
         "value": "grey",
+        "reason": "default"
+      },
+      {
+        "name": "a condition nested deeper than 8 levels fails, under not too",
+        "feature": "too_deep_not",
+        "context": {
+          "device_id": "device-1",
+          "plan": "pro"
+        },
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "a segment nested deeper than 8 levels fails, under nin_segment too",
+        "feature": "too_deep_segment",
+        "context": {
+          "device_id": "device-1",
+          "plan": "pro"
+        },
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "a bucketing id that is not text, a number or yes or no passes the rule over",
+        "feature": "rollout",
+        "context": {
+          "device_id": [
+            "device-2"
+          ]
+        },
+        "value": false,
+        "reason": "default"
+      },
+      {
+        "name": "attribute text longer than 1024 characters is absent",
+        "feature": "number_cmp",
+        "context": {
+          "device_id": "device-1",
+          "age": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005"
+        },
+        "value": 0,
         "reason": "default"
       }
     ]

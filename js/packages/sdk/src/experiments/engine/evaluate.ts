@@ -10,25 +10,38 @@ export type TEvaluationReason = typeof EvaluationReasons[number];
 /** An experiment's value names the experiment and variant, which the app sends back with its exposure. */
 export type TEvaluation = {value: TFeatureValue | null; reason: TEvaluationReason; rule_id?: string; experiment_id?: string; variant?: string};
 
+/** What a test device is forced to, by feature key; none for any other device. */
+export const forcedValues = (ruleset: TRuleset, deviceId: unknown) =>
+    typeof deviceId === 'string' && Object.hasOwn(ruleset.overrides, deviceId) ? ruleset.overrides[deviceId] : undefined;
+
 /**
  * A feature's value for a device: a test device's forced value, else the default while the feature is off or a
  * prerequisite fails, else the first rule that takes the device, else the default. A feature the ruleset doesn't
- * serve is `unknown`, null: the app keeps the default its code holds.
+ * serve is `unknown`, null: the app keeps the default its code holds. `known` holds what this device was already given,
+ * null while a feature is being worked out: one that asks for itself is never met.
  */
-export function evaluateFeature(ruleset: TRuleset, key: string, context: TEvaluationContext, chain: string[] = []): TEvaluation {
-    const feature = ruleset.features[key];
-    if (!feature) return {value: null, reason: 'unknown'};
+export function evaluateFeature(ruleset: TRuleset, key: string, context: TEvaluationContext, known: Map<string, TEvaluation | null> = new Map()): TEvaluation {
+    const given = known.get(key);
+    if (given) return given;
 
-    const deviceId = context.device_id;
-    if (typeof deviceId === 'string' && ruleset.overrides[deviceId]?.[key] !== undefined) {
-        return {value: ruleset.overrides[deviceId][key], reason: 'override'};
-    }
+    known.set(key, null);
+    const evaluation = evaluate(ruleset, key, context, known);
+    known.set(key, evaluation);
+    return evaluation;
+}
+
+function evaluate(ruleset: TRuleset, key: string, context: TEvaluationContext, known: Map<string, TEvaluation | null>): TEvaluation {
+    if (!Object.hasOwn(ruleset.features, key)) return {value: null, reason: 'unknown'};
+    const feature = ruleset.features[key];
+
+    const forced = forcedValues(ruleset, context.device_id);
+    if (forced && Object.hasOwn(forced, key)) return {value: forced[key], reason: 'override'};
 
     if (!feature.enabled) return {value: feature.default, reason: 'disabled'};
 
     for (const prerequisite of feature.prerequisites) {
-        const met = !chain.includes(prerequisite.key)
-            && canonicalJson(evaluateFeature(ruleset, prerequisite.key, context, [...chain, key]).value) === canonicalJson(prerequisite.value);
+        const met = known.get(prerequisite.key) !== null
+            && canonicalJson(evaluateFeature(ruleset, prerequisite.key, context, known).value) === canonicalJson(prerequisite.value);
         if (!met) return {value: feature.default, reason: 'prerequisite'};
     }
 
@@ -37,7 +50,7 @@ export function evaluateFeature(ruleset: TRuleset, key: string, context: TEvalua
         if (rule.type === 'force') return {value: rule.value ?? null, reason: 'force', rule_id: rule.id};
 
         const raw = context[rule.bucket_by ?? 'device_id'];
-        if (raw === undefined || raw === null || raw === '') continue;
+        if ((typeof raw !== 'string' && typeof raw !== 'number' && typeof raw !== 'boolean') || raw === '') continue;
         const id = String(raw);
 
         if (rule.type === 'rollout') {
@@ -77,5 +90,6 @@ export function assignVariant(ruleset: TRuleset, experiment: TRulesetExperiment,
 
 /** Every feature the ruleset serves, for one device. */
 export function evaluateAll(ruleset: TRuleset, context: TEvaluationContext): Record<string, TEvaluation> {
-    return Object.fromEntries(Object.keys(ruleset.features).map(key => [key, evaluateFeature(ruleset, key, context)]));
+    const known = new Map<string, TEvaluation | null>();
+    return Object.fromEntries(Object.keys(ruleset.features).map(key => [key, evaluateFeature(ruleset, key, context, known)]));
 }

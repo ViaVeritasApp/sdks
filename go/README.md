@@ -46,10 +46,13 @@ flags.Track(device, "purchase", viaveritas.WithAmount(24.9), viaveritas.WithProp
 flags.OnChange(func(keys []string) { /* the rules were downloaded anew */ })
 ```
 
-`device_id` is required: it is what rollouts and experiments count, and what the month's devices are. Reading a value
-tells the API of the device once a UTC day, and an experiment's value reports the device's exposure once per variant,
-which is what the experiment's results count. `flags.Evaluate(device, key)` gives the value with its reason and rule,
-and counts nothing.
+`device_id` is required: it is what rollouts and experiments count, and what the month's devices are. It must be an id
+your server issued or authenticated (a signed-in account's device, a session you made), never one a request makes up:
+every new id counts toward the organization's monthly devices. A device whose `device_id` isn't text of 1 to 255
+characters is still evaluated, but nothing is counted or sent for it, and `Track` refuses it. Reading a value tells the
+API of the device once a UTC day, and an experiment's value reports the device's exposure once per variant, which is
+what the experiment's results count. `flags.Evaluate(device, key)` gives the value with its reason and rule, and counts
+nothing.
 
 ## In a tool or an app (client key)
 
@@ -85,9 +88,17 @@ Values are read again every 5 minutes, when the user or the attributes change (`
 | `FlushInterval`, `FlushAt` | Events go every 10 s (negative: never by time), or at once when 50 wait |
 | `HTTPClient`, `Timeout`, `Logger` | A `*slog.Logger`; errors only to standard error unless given |
 
+Events are checked against what the API takes before they are queued: one without a `device_id` of 1 to 255
+characters, that can't be written as JSON, or over 32 KB is dropped and logged; a `user_id` over 255 characters is left
+out, and so is a property the API wouldn't take (`WithProperties` keeps the first 50 by name, each name 1 to 64
+characters and each value text up to 1024 characters, a finite number, yes or no, or nil). Each route holds at most 1000
+events and 1 MB; when it is full a new event is dropped, never one already waiting. Batches carry at most 500 events and
+1 MB. A batch the API refuses as malformed is split until the one event at fault is dropped alone, so it never costs the
+others.
+
 Everything is safe for use by many goroutines. Only the constructors return errors (and `Track`, for an event name
-that isn't 1 to 128 characters); after them nothing fails into the app: what goes wrong is logged, and the SDK goes on
-with what it holds.
+that isn't 1 to 128 characters or, with a server key, a device without a `device_id` of 1 to 255); after them nothing
+fails into the app: what goes wrong is logged, and the SDK goes on with what it holds.
 
 ## Developing
 

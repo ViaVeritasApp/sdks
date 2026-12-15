@@ -30,17 +30,22 @@ export interface ExperimentsOptions {
 }
 
 type TEvaluateResponse = {version: string; features: Record<string, TEvaluation>};
-type TKept = {device_id: string; version: string | null; features: Record<string, TEvaluation>};
+type TKept = {device_id: string; user_id?: string | null; version: string | null; features: Record<string, TEvaluation>};
+
+// A read whose context changed before its answer came is made again, this many times at most.
+const READ_TRIES = 5;
 
 /**
  * Feature values for this device, with a client key: the API evaluates the rules and answers only this device's values
  * (never the rules, nor anyone else's), kept on the device so the next start reads them at once, even offline. Read with
  * a typed getter and a fallback; reading a value an experiment gave reports the exposure, once per variant.
  *
- * On start, the values kept from the last run (when they were this device's) are served at once, then read from the
- * API. They are read again every `refreshInterval` (5 minutes), when the app comes back to the screen and they are over
- * `foregroundAfter` (a minute) old, when the user or the attributes change, and on {@link Experiments.refresh}. A read
- * that fails keeps the values held, and nothing it does throws.
+ * On start, the values kept from the last run (when they were this device's and this user's) are served at once, then
+ * read from the API. They are read again every `refreshInterval` (5 minutes), when the app comes back to the screen and
+ * they are over `foregroundAfter` (a minute) old, when the user or the attributes change, and on
+ * {@link Experiments.refresh}. A read that fails keeps the values held, and nothing it does throws. A read whose answer
+ * comes after the user or the attributes changed is thrown away and made again, and a change of user drops the values
+ * held at once (the getters answer their fallbacks) until the new user's are read.
  *
  * Use it in apps and pages; on a server, with a server key, use {@link LocalExperiments}.
  *
@@ -67,6 +72,8 @@ export class Experiments {
     private readonly cleanup: (() => void)[] = [];
     private timer: ReturnType<typeof setInterval> | null = null;
     private loading: Promise<void> | null = null;
+    private generation = 0;
+    private user: string | null = null;
     private readonly starting: Promise<void>;
     private readonly options: Required<ExperimentsOptions>;
 
@@ -91,8 +98,9 @@ export class Experiments {
 
     private async start() {
         await this.client.ready();
+        this.user = this.client.userId;
         await this.restore();
-        this.cleanup.push(this.client.onContextChange(() => void this.refresh()));
+        this.cleanup.push(this.client.onContextChange(() => this.contextChanged()));
         this.cleanup.push(this.client.onForeground(() => Date.now() - this.readAt > this.options.foregroundAfter && void this.refresh()));
         if (this.options.refreshInterval > 0) {
             this.timer = setInterval(() => void this.refresh(), this.options.refreshInterval);
@@ -120,7 +128,8 @@ export class Experiments {
     }
 
     /**
-     * Reads the values again now, without waiting for the interval. A call made while a read is under way shares it.
+     * Reads the values again now, without waiting for the interval. A call made while a read is under way shares it; when
+     * the user or the attributes changed since that read began, it reads again before it resolves.
      *
      * @returns A promise that resolves once the read is done; it never rejects. On failure the values held stay, and the
      * failure is logged.
@@ -132,26 +141,49 @@ export class Experiments {
     }
 
     private async load() {
-        try {
-            const context = this.client.context();
-            const response = await this.client.request<TEvaluateResponse>('POST', 'experiments/v1/evaluate', {body: {context}});
+        for (let tries = 0; tries < READ_TRIES; tries++) {
+            const generation = this.generation;
+            const user = this.client.userId;
+            let response;
+            try {
+                response = await this.client.request<TEvaluateResponse>('POST', 'experiments/v1/evaluate', {body: {context: this.client.context()}});
+            } catch (error) {
+                if (generation !== this.generation) continue;
+                this.client.logger.warn('could not read the feature values; keeping those held', error);
+                return;
+            }
+            if (generation !== this.generation) continue;
             if (!response.body) return;
             this.readAt = Date.now();
             this.apply(response.body.features, response.body.version);
-            await this.client.storage.set(this.client.storageKey('experiments'), JSON.stringify({device_id: context.device_id, version: this.version, features: this.features} satisfies TKept));
-        } catch (error) {
-            this.client.logger.warn('could not read the feature values; keeping those held', error);
+            try {
+                const kept: TKept = {device_id: this.client.deviceId ?? '', user_id: user, version: this.version, features: this.features};
+                await this.client.storage.set(this.client.storageKey('experiments'), JSON.stringify(kept));
+            } catch (error) {
+                this.client.logger.warn('could not keep the feature values', error);
+            }
+            return;
         }
+        this.client.logger.warn('the user or the attributes kept changing while the feature values were read; keeping those held');
     }
 
     private async restore() {
         try {
             const saved = await this.client.storage.get(this.client.storageKey('experiments'));
             const kept = saved ? (JSON.parse(saved) as TKept) : null;
-            if (kept && kept.device_id === this.client.deviceId) this.apply(kept.features, kept.version ?? null);
+            if (kept && kept.device_id === this.client.deviceId && (kept.user_id ?? null) === this.client.userId) this.apply(kept.features, kept.version ?? null);
         } catch (error) {
             this.client.logger.warn('could not read the values kept', error);
         }
+    }
+
+    private contextChanged() {
+        this.generation += 1;
+        if (this.client.userId !== this.user) {
+            this.user = this.client.userId;
+            this.apply({}, null);
+        }
+        void this.refresh();
     }
 
     private apply(features: Record<string, TEvaluation>, version: string | null) {
@@ -338,7 +370,8 @@ export class Experiments {
      * Sets who uses the device from now on, and tells the API: the values are read again for them, and an `identify`
      * event links the device to the user.
      *
-     * Call it when a user signs in, and with null when they sign out (the values are read again; no event is sent).
+     * Call it when a user signs in, and with null when they sign out (the values are read again; no event is sent). A
+     * change of user drops the values held at once, so the getters answer their fallbacks until the new user's arrive.
      *
      * @param userId - The signed-in user's id, or null.
      * @example

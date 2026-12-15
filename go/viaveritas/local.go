@@ -30,6 +30,10 @@ const seenMax = 50_000
 // read. Reading a value counts the device once a UTC day toward the month's devices (one identify event), and an
 // experiment's value reports the device's exposure once per variant.
 //
+// The device_id must be an id the app's server issued or authenticated, never one a request makes up: each new one
+// counts toward the organization's monthly devices. A device whose device_id isn't text of 1 to 255 characters is
+// evaluated, but nothing is counted or sent for it.
+//
 // LocalExperiments are safe for use by many goroutines.
 type LocalExperiments struct {
 	client  *Client
@@ -164,9 +168,9 @@ func (l *LocalExperiments) Evaluate(device Attributes, key string) Evaluation {
 
 func (l *LocalExperiments) read(device Attributes, key string) any {
 	evaluation := l.Evaluate(device, key)
-	deviceID, _ := device["device_id"].(string)
-	if deviceID == "" {
-		l.client.logger.Warn("viaveritas: a device without its device_id is neither counted nor reported", "feature", key)
+	deviceID, ok := validDeviceID(device["device_id"])
+	if !ok {
+		l.client.logger.Warn("viaveritas: a device without a device_id of 1 to 255 characters is neither counted nor reported", "feature", key)
 		return evaluation.Value
 	}
 	l.count(device, deviceID)
@@ -207,7 +211,7 @@ func (l *LocalExperiments) count(device Attributes, deviceID string) {
 func (l *LocalExperiments) device(device Attributes, deviceID string) map[string]any {
 	out := eventDevice(device)
 	out["device_id"] = deviceID
-	if user, ok := device["user_id"].(string); ok && user != "" {
+	if user, ok := device["user_id"].(string); ok && user != "" && textLength(user) <= maxIDLength {
 		out["user_id"] = user
 	}
 	return out
@@ -246,16 +250,16 @@ func (l *LocalExperiments) OnChange(listener func(changed []string)) (stop func(
 	return l.changes.add(listener)
 }
 
-// Track queues one of device's events, what metrics count: a purchase, a sign-up. name is 1 to 128 characters;
-// [WithAmount] and [WithProperties] add to it.
+// Track queues one of device's events, what metrics count: a purchase, a sign-up. name is 1 to 128 characters, and
+// device's device_id 1 to 255; [WithAmount] and [WithProperties] add to it.
 func (l *LocalExperiments) Track(device Attributes, name string, options ...TrackOption) error {
 	event, err := trackEvent(name, options)
 	if err != nil {
 		return err
 	}
-	deviceID, _ := device["device_id"].(string)
-	if deviceID == "" {
-		return errors.New("viaveritas: an event names its device: device_id is required")
+	deviceID, ok := validDeviceID(device["device_id"])
+	if !ok {
+		return errors.New("viaveritas: an event names its device: a device_id of 1 to 255 characters is required")
 	}
 	l.client.Enqueue(eventsRoute, merge(event, l.device(device, deviceID)))
 	return nil

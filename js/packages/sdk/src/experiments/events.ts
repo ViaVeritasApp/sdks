@@ -9,8 +9,8 @@ export type TTrackOptions = {
     /** What a Sum or an Average metric adds up: a price, a duration. Sent only when it is a finite number. */
     amount?: number;
     /**
-     * Details of the event: up to 50 (any past them are left out). Each name is 1 to 64 characters and each value text
-     * (up to 1024 characters), a number, yes or no, or null; the API refuses the whole batch over one that isn't.
+     * Details of the event: the first 50 that the API takes, each a name of 1 to 64 characters and a value that is text
+     * (up to 1024 characters), a finite number, yes or no, or null. Any other is left out.
      */
     properties?: Record<string, string | number | boolean | null>;
 };
@@ -30,7 +30,7 @@ export function eventDevice(attributes: Readonly<TAttributes>) {
         ...text('app_version', 64),
         ...text('os_version', 64),
         ...text('language', 16),
-        ...(typeof country === 'string' && country.length === 2 ? {country: country.toUpperCase()} : {}),
+        ...(typeof country === 'string' && /^[A-Za-z]{2}$/.test(country) ? {country: country.toUpperCase()} : {}),
     };
 }
 
@@ -43,9 +43,18 @@ export const exposureEvent = (feature: string, evaluation: {value: TFeatureValue
     ...(evaluation.variant ? {variant: evaluation.variant} : {}),
 });
 
+const MAX_PROPERTIES = 50;
+
+function isProperty([name, value]: [string, unknown]) {
+    if (!name || name.length > 64) return false;
+    if (typeof value === 'string') return value.length <= 1024;
+    if (typeof value === 'number') return Number.isFinite(value);
+    return typeof value === 'boolean' || value === null;
+}
+
 export function trackEvent(name: string, options: TTrackOptions = {}) {
-    if (!name || name.length > 128) throw new Error('ViaVeritas: an event name is 1 to 128 characters');
-    const properties = options.properties ? Object.fromEntries(Object.entries(options.properties).slice(0, 50)) : undefined;
+    if (typeof name !== 'string' || !name || name.length > 128) throw new Error('ViaVeritas: an event name is 1 to 128 characters');
+    const properties = options.properties ? Object.fromEntries(Object.entries(options.properties).filter(isProperty).slice(0, MAX_PROPERTIES)) : undefined;
     return {
         type: 'track',
         name,

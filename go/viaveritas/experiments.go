@@ -22,16 +22,22 @@ type ExperimentsOptions struct {
 
 type keptValues struct {
 	DeviceID string                `json:"device_id"`
+	UserID   string                `json:"user_id,omitempty"`
 	Version  string                `json:"version"`
 	Features map[string]Evaluation `json:"features"`
 }
 
+// A read whose answer comes after the context changed is made again, at most this many times.
+const maxReads = 5
+
 // Experiments are feature flags, remote config and A/B tests with a client key (vvpk_…): a command-line tool, a
 // desktop app. The API evaluates the rules and answers only this device's values; the rules never reach it.
 //
-// The values kept from the last run are served at once, then read from the API: on start, every RefreshInterval
-// (5 min), when the app comes back after ForegroundAfter (1 min), when the user or the attributes change, and on
-// [Experiments.Refresh]. A read that fails keeps the values held. Reading an experiment's value reports the device's
+// The values kept from the last run are served at once (if they were this device's and this user's), then read from
+// the API: on start, every RefreshInterval (5 min), when the app comes back after ForegroundAfter (1 min), when the user
+// or the attributes change, and on [Experiments.Refresh]. A read that fails keeps the values held. A read whose answer
+// comes after the user or the attributes changed is made again, and a change of user drops the values held at once
+// (the getters give their fallback) until the new user's are read. Reading an experiment's value reports the device's
 // exposure once per variant, which is what the experiment's results count.
 //
 // Experiments are safe for use by many goroutines.
@@ -42,9 +48,11 @@ type Experiments struct {
 	mu       sync.RWMutex
 	features map[string]Evaluation
 	version  string
+	user     string
 	readAt   time.Time
 	revision int
 	exposed  map[string]struct{}
+	readFrom uint64
 
 	changes listeners[func(changed []string)]
 	loading flight
@@ -67,6 +75,7 @@ func NewExperiments(client *Client, options ExperimentsOptions) (*Experiments, e
 		client:   client,
 		options:  options,
 		features: map[string]Evaluation{},
+		user:     client.UserID(),
 		exposed:  map[string]struct{}{},
 		started:  make(chan struct{}),
 		stop:     make(chan struct{}),
@@ -74,7 +83,10 @@ func NewExperiments(client *Client, options ExperimentsOptions) (*Experiments, e
 
 	e.restore()
 	e.stops = append(e.stops,
-		client.OnContextChange(func() { go e.Refresh(context.Background()) }),
+		client.OnContextChange(func() {
+			e.forgetOtherUser()
+			go e.Refresh(context.Background())
+		}),
 		client.OnForeground(func() {
 			e.mu.RLock()
 			stale := time.Since(e.readAt) > e.options.ForegroundAfter
@@ -99,41 +111,84 @@ func (e *Experiments) Ready(ctx context.Context) {
 }
 
 // Refresh reads the values again now, and returns once read (or failed: the values held stay), or when ctx ends. A
-// read already under way is waited for, not repeated.
+// read already under way is waited for, not repeated, unless it began before the user or the attributes changed.
 func (e *Experiments) Refresh(ctx context.Context) {
+	want := e.client.contextGeneration()
 	e.loading.do(ctx, e.load)
+	e.mu.RLock()
+	behind := e.readFrom < want
+	e.mu.RUnlock()
+	if behind && ctx.Err() == nil {
+		e.loading.do(ctx, e.load)
+	}
 }
 
 func (e *Experiments) load() {
-	context_ := e.client.Context()
-	response, err := e.client.Request(context.Background(), http.MethodPost, "experiments/v1/evaluate", RequestOptions{Body: map[string]any{"context": context_}})
-	if err != nil {
-		e.client.logger.Warn("viaveritas: could not read the feature values; keeping those held", "error", err)
-		return
-	}
-	var body struct {
-		Version  string                `json:"version"`
-		Features map[string]Evaluation `json:"features"`
-	}
-	if err := json.Unmarshal(response.Body, &body); err != nil || body.Features == nil {
-		e.client.logger.Warn("viaveritas: the feature values couldn't be read; keeping those held", "error", err)
-		return
-	}
-	e.mu.Lock()
-	e.readAt = time.Now()
-	e.mu.Unlock()
-	e.apply(body.Features, body.Version)
+	for range maxReads {
+		context_, generation := e.client.contextAt()
+		e.mu.Lock()
+		e.readFrom = generation
+		e.mu.Unlock()
+		response, err := e.client.Request(context.Background(), http.MethodPost, "experiments/v1/evaluate", RequestOptions{Body: map[string]any{"context": context_}})
+		if err != nil {
+			e.client.logger.Warn("viaveritas: could not read the feature values; keeping those held", "error", err)
+			return
+		}
+		var body struct {
+			Version  string                `json:"version"`
+			Features map[string]Evaluation `json:"features"`
+		}
+		if err := json.Unmarshal(response.Body, &body); err != nil || body.Features == nil {
+			e.client.logger.Warn("viaveritas: the feature values couldn't be read; keeping those held", "error", err)
+			return
+		}
+		user, _ := context_["user_id"].(string)
+		if !e.applyRead(body.Features, body.Version, user, generation) {
+			continue
+		}
 
-	kept, err := json.Marshal(keptValues{DeviceID: context_["device_id"].(string), Version: body.Version, Features: body.Features})
-	if err == nil {
-		err = e.client.storage.Set(e.client.StorageKey("experiments"), string(kept))
+		kept, err := json.Marshal(keptValues{DeviceID: context_["device_id"].(string), UserID: user, Version: body.Version, Features: body.Features})
+		if err == nil {
+			err = e.client.storage.Set(e.client.StorageKey("experiments"), string(kept))
+		}
+		if err != nil {
+			e.client.logger.Warn("viaveritas: could not keep the feature values", "error", err)
+		}
+		return
 	}
-	if err != nil {
-		e.client.logger.Warn("viaveritas: could not keep the feature values", "error", err)
-	}
+	e.client.logger.Warn("viaveritas: the user or the attributes kept changing during each read; keeping the values held")
 }
 
-// restore serves the values kept from the last run, if they were this device's.
+// applyRead serves a read's values unless the context changed since the read began.
+func (e *Experiments) applyRead(features map[string]Evaluation, version, user string, generation uint64) bool {
+	e.mu.Lock()
+	if e.client.contextGeneration() != generation {
+		e.mu.Unlock()
+		return false
+	}
+	e.readAt = time.Now()
+	e.user = user
+	changed := e.replace(features, version)
+	e.mu.Unlock()
+	e.tell(changed)
+	return true
+}
+
+// forgetOtherUser drops the values held once the user they were read for is no longer the client's.
+func (e *Experiments) forgetOtherUser() {
+	user := e.client.UserID()
+	e.mu.Lock()
+	if user == e.user {
+		e.mu.Unlock()
+		return
+	}
+	e.user = user
+	changed := e.replace(map[string]Evaluation{}, "")
+	e.mu.Unlock()
+	e.tell(changed)
+}
+
+// restore serves the values kept from the last run, if they were this device's and this user's.
 func (e *Experiments) restore() {
 	saved, ok, err := e.client.storage.Get(e.client.StorageKey("experiments"))
 	if err != nil || !ok {
@@ -147,13 +202,16 @@ func (e *Experiments) restore() {
 		e.client.logger.Warn("viaveritas: could not read the values kept", "error", err)
 		return
 	}
-	if kept.DeviceID == e.client.DeviceID() && kept.Features != nil {
-		e.apply(kept.Features, kept.Version)
+	if kept.DeviceID == e.client.DeviceID() && kept.UserID == e.client.UserID() && kept.Features != nil {
+		e.mu.Lock()
+		changed := e.replace(kept.Features, kept.Version)
+		e.mu.Unlock()
+		e.tell(changed)
 	}
 }
 
-func (e *Experiments) apply(features map[string]Evaluation, version string) {
-	e.mu.Lock()
+// replace holds new values and answers the keys that changed; the caller holds the lock.
+func (e *Experiments) replace(features map[string]Evaluation, version string) []string {
 	var changed []string
 	for key, it := range features {
 		if before, ok := e.features[key]; !ok || CanonicalJSON(before) != CanonicalJSON(it) {
@@ -170,9 +228,12 @@ func (e *Experiments) apply(features map[string]Evaluation, version string) {
 	if len(changed) > 0 {
 		e.revision++
 	}
-	e.mu.Unlock()
+	sort.Strings(changed)
+	return changed
+}
+
+func (e *Experiments) tell(changed []string) {
 	if len(changed) > 0 {
-		sort.Strings(changed)
 		e.changes.each(e.client.logger, func(listener func([]string)) { listener(changed) })
 	}
 }

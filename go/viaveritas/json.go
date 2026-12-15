@@ -60,16 +60,22 @@ func JSString(number float64) string {
 	return sign + digits[:1] + "." + digits[1:] + "e" + mark + power
 }
 
-var decimalNumber = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
+var decimalNumber = regexp.MustCompile(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
+
+// The longest text JSNumber reads; anything longer is NaN.
+const maxNumberText = 1024
 
 // JSNumber is JavaScript's Number(text) for what rules compare: trimmed, hex, binary and octal read, an empty text 0,
-// anything else NaN. Every text the engine reads as a number goes through it.
+// anything else NaN, and so is a text over 1024 characters. Every text the engine reads as a number goes through it.
 //
 //	JSNumber(" 17 ") // 17
 //	JSNumber("0x10") // 16
 //	JSNumber("")     // 0
 //	JSNumber("abc")  // NaN
 func JSNumber(text string) float64 {
+	if textLength(text) > maxNumberText {
+		return math.NaN()
+	}
 	trimmed := strings.TrimFunc(text, func(r rune) bool { return unicode.IsSpace(r) || r == 0xFEFF })
 	switch trimmed {
 	case "":

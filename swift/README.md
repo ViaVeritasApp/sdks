@@ -44,6 +44,20 @@ await flags.ready()
 if flags.bool("new-checkout", default: false, context: ["device_id": .string(deviceId), "country": "GR"]) { … }
 ```
 
+`device_id` must be an id your server issued or authenticated, never one a request makes up: every new one counts
+toward the organization's monthly devices. A context without a `device_id` of 1 to 255 characters still gets its
+value, but nothing is counted or sent for it, and its tracked events are dropped.
+
+## Events
+
+Events are checked against what the API takes before they are queued: one without a `device_id` of 1 to 255
+characters, that can't be written as JSON, or over 32 KB is dropped (logged), a `user_id` over 255 characters is left
+out, and a tracked event keeps only the properties the API takes (the first 50 by name, each a name of 1 to 64
+characters and text up to 1024 characters, a finite number, yes or no, or `.null`). Lengths count UTF-16 code units,
+as the API does. They are sent in batches of at most 500 events and 1 MB, and kept in storage (at most 1000 events and
+1 MB per route); a full route drops the new event, never one already waiting. A batch the API refuses as malformed is
+split until the one event refused alone is dropped, so one bad event never costs the others.
+
 ```sh
 swift test    # from the repository's root; the shared test vectors included
 ```

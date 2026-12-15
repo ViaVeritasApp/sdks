@@ -2,11 +2,14 @@ package app.viaveritas.experiments.engine
 
 private class Version(val main: List<Long>, val pre: List<String>)
 
+private const val MAX_LENGTH = 256
+
 private val MAIN_PART = Regex("""^\d{1,9}$""")
 private val PRE_PART = Regex("""^[0-9A-Za-z-]+$""")
 private val NUMERIC = Regex("""^\d+$""")
 
 private fun parse(input: String): Version? {
+    if (input.length > MAX_LENGTH) return null
     var text = input.trim()
     if (text.startsWith("v") || text.startsWith("V")) text = text.drop(1)
     text = text.substringBefore('+')
@@ -24,7 +27,7 @@ private fun parse(input: String): Version? {
 /**
  * How two versions compare (-1, 0, 1), semver's way with any number of parts (`2.1` is `2.1.0`) and a leading `v`
  * allowed; null when either isn't a version. Build metadata (`+…`) is ignored, and pre-releases come before their
- * release (`2.0.0-rc.1` < `2.0.0`).
+ * release (`2.0.0-rc.1` < `2.0.0`). Text longer than 256 characters isn't a version.
  *
  * @param a A version.
  * @param b Another version.
@@ -44,8 +47,8 @@ public fun compareVersions(a: String, b: String): Int? {
         val pn = NUMERIC.matches(p)
         val qn = NUMERIC.matches(q)
         if (pn && qn) {
-            val diff = p.toBigInteger().compareTo(q.toBigInteger())
-            if (diff != 0) return diff.coerceIn(-1, 1)
+            val diff = compareDigits(p, q)
+            if (diff != 0) return diff
         } else if (pn != qn) {
             return if (pn) -1 else 1
         } else if (p != q) {
@@ -53,6 +56,14 @@ public fun compareVersions(a: String, b: String): Int? {
         }
     }
     return 0
+}
+
+// Exactly, however many digits: a number's parse would round long ones together.
+private fun compareDigits(a: String, b: String): Int {
+    val x = a.trimStart('0')
+    val y = b.trimStart('0')
+    if (x.length != y.length) return if (x.length < y.length) -1 else 1
+    return if (x == y) 0 else if (x < y) -1 else 1
 }
 
 /**

@@ -20,8 +20,10 @@ internal fun eventDevice(attributes: Map<String, JsonElement>): Map<String, Json
         if (!value.isNullOrEmpty() && value.length <= max) put(key, JsonPrimitive(value))
     }
     val country = (attributes["country"].scalar() as? Scalar.Text)?.value
-    if (country != null && country.length == 2) put("country", JsonPrimitive(country.uppercase()))
+    if (country != null && COUNTRY.matches(country)) put("country", JsonPrimitive(country.uppercase()))
 }
+
+private val COUNTRY = Regex("^[A-Za-z]{2}$")
 
 internal fun exposureEvent(feature: String, evaluation: Evaluation): Map<String, JsonElement> = buildMap {
     put("type", JsonPrimitive("exposure"))
@@ -38,7 +40,19 @@ internal fun trackEvent(name: String, amount: Double?, properties: Map<String, J
         put("type", JsonPrimitive("track"))
         put("name", JsonPrimitive(name))
         if (amount != null && amount.isFinite()) put("amount", JsonPrimitive(amount))
-        if (properties.isNotEmpty()) put("properties", JsonObject(properties.entries.take(50).associate { it.key to it.value }))
+        val kept = properties.entries.asSequence().filter { (name, value) -> name.length in 1..64 && isPropertyValue(value) }.take(50).associate { it.key to it.value }
+        if (kept.isNotEmpty()) put("properties", JsonObject(kept))
+    }
+}
+
+private fun isPropertyValue(value: JsonElement): Boolean {
+    if (value is JsonNull) return true
+    if (value !is JsonPrimitive) return false
+    return when (val scalar = value.scalar()) {
+        is Scalar.Text -> scalar.value.length <= 1024
+        is Scalar.Number -> scalar.value.isFinite()
+        is Scalar.Bool -> true
+        null -> false
     }
 }
 
