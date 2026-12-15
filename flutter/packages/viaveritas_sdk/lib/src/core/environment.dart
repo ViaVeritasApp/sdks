@@ -8,10 +8,10 @@ const baseUrls = {
 
 // Stamped by scripts/release.mjs into a release's tag: the branch the build came from, and its version.
 /// The channel this build was released on; `production` in the source tree.
-const channel = 'production';
+const channel = 'staging';
 
 /// This SDK's version, sent with every request as `x-viaveritas-sdk: dart/<version>`; `0.0.0-local` in the source tree.
-const sdkVersion = '0.0.0-local';
+const sdkVersion = '0.1.0-rc.10';
 
 /// The API a client calls unless given its own `baseUrl`: its channel's.
 String get defaultBaseUrl => baseUrls[channel]!;
