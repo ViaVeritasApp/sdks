@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -19,7 +22,7 @@ class ViaVeritasException implements Exception {
   /// The API's `message_code` (`app.key-invalid`, `app.key-restricted`, `auth.insufficient-perk`…), or null.
   final String? code;
 
-  /// How long the API asked to wait, from `Retry-After`; null when it didn't.
+  /// How long the API asked to wait, from `Retry-After` (at most an hour); null when it didn't, or not in seconds.
   final Duration? retryAfter;
 
   /// Whether it is worth sending again later: the network, a throttle (429), a timeout (408) or the server's own
@@ -47,7 +50,7 @@ class TransportRequest {
   /// The JSON body, or null.
   final String? body;
 
-  /// How long to wait for an answer.
+  /// How long the whole exchange may take, the answer's body included.
   final Duration timeout;
 }
 
@@ -85,13 +88,36 @@ class HttpResult {
 /// only when no answer came (the client turns that into a [ViaVeritasException] with status 0).
 typedef Transport = Future<TransportResponse> Function(TransportRequest request);
 
-/// `package:http`, on every platform Flutter runs on: the client's default [Transport].
-Future<TransportResponse> httpTransport(TransportRequest request) async {
-  final message = http.Request(request.method, request.url)..headers.addAll(request.headers);
+/// The largest answer read: a longer one fails as the network does.
+const maxResponseBytes = 10 * 1024 * 1024;
+
+const _maxRetryAfterSeconds = 3600;
+
+/// `package:http`, on every platform Flutter runs on: the client's default [Transport]. The request is aborted once its
+/// timeout passes, the answer's body included, and an answer over 10 MB isn't read further.
+Future<TransportResponse> httpTransport(TransportRequest request) {
+  final abort = Completer<void>();
+  final message = http.AbortableRequest(request.method, request.url, abortTrigger: abort.future)..headers.addAll(request.headers);
   if (request.body != null) message.body = request.body!;
-  final response = await http.Response.fromStream(await message.send().timeout(request.timeout));
-  return TransportResponse(
-      response.statusCode, utf8.decode(response.bodyBytes), response.headers.map((key, value) => MapEntry(key.toLowerCase(), value)));
+
+  Future<TransportResponse> exchange() async {
+    final response = await message.send();
+    final declared = response.contentLength;
+    if (declared != null && declared > maxResponseBytes) throw StateError('the answer is over 10 MB');
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream) {
+      if (bytes.length + chunk.length > maxResponseBytes) throw StateError('the answer is over 10 MB');
+      bytes.add(chunk);
+    }
+    return TransportResponse(
+        response.statusCode, utf8.decode(bytes.takeBytes()), response.headers.map((key, value) => MapEntry(key.toLowerCase(), value)));
+  }
+
+  return exchange().timeout(request.timeout, onTimeout: () {
+    throw TimeoutException('no whole answer within ${request.timeout.inMilliseconds} ms', request.timeout);
+  }).whenComplete(() {
+    if (!abort.isCompleted) abort.complete();
+  });
 }
 
 Future<HttpResult> send(Transport transport, TransportRequest request) async {
@@ -113,11 +139,11 @@ Future<HttpResult> send(Transport transport, TransportRequest request) async {
   }
   if (response.status >= 200 && response.status < 300) return HttpResult(response.status, body, etag);
   final error = body is Map ? body : const {};
-  final retry = double.tryParse(response.headers['retry-after'] ?? '');
+  final retry = double.tryParse(response.headers['retry-after']?.trim() ?? '');
   throw ViaVeritasException(
     error['message'] is String ? error['message'] as String : 'HTTP ${response.status}',
     response.status,
     error['message_code'] is String ? error['message_code'] as String : null,
-    retry != null && retry > 0 ? Duration(milliseconds: (retry * 1000).round()) : null,
+    retry != null && retry.isFinite && retry > 0 ? Duration(milliseconds: (min(retry, _maxRetryAfterSeconds) * 1000).round()) : null,
   );
 }

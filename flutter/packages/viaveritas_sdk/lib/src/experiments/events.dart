@@ -11,9 +11,11 @@ Map<String, Object?> eventDevice(Map<String, Object?> attributes) {
     if (value is String && value.isNotEmpty && value.length <= max) out[key] = value;
   }
   final country = attributes['country'];
-  if (country is String && country.length == 2) out['country'] = country.toUpperCase();
+  if (country is String && _country.hasMatch(country)) out['country'] = country.toUpperCase();
   return out;
 }
+
+final _country = RegExp(r'^[A-Za-z]{2}$');
 
 Map<String, Object?> exposureEvent(String feature, Evaluation evaluation) => {
       'type': 'exposure',
@@ -26,13 +28,19 @@ Map<String, Object?> exposureEvent(String feature, Evaluation evaluation) => {
 
 Map<String, Object?> trackEvent(String name, num? amount, Map<String, Object?>? properties) {
   if (name.isEmpty || name.length > 128) throw ArgumentError('ViaVeritas: an event name is 1 to 128 characters');
-  final kept = properties == null ? const <String, Object?>{} : Map.fromEntries(properties.entries.take(50));
+  final kept = properties == null ? const <String, Object?>{} : Map.fromEntries(properties.entries.where(_property).take(50));
   return {
     'type': 'track',
     'name': name,
     if (amount != null && amount.isFinite) 'amount': amount,
     if (kept.isNotEmpty) 'properties': kept,
   };
+}
+
+bool _property(MapEntry<String, Object?> entry) {
+  final MapEntry(:key, :value) = entry;
+  if (key.isEmpty || key.length > 64) return false;
+  return value == null || value is bool || (value is num && value.isFinite) || (value is String && value.length <= 1024);
 }
 
 /// Listeners of the features whose values changed.

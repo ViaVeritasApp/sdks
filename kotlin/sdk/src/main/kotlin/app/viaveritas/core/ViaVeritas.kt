@@ -1,5 +1,6 @@
 package app.viaveritas.core
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -8,7 +9,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -44,7 +44,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * @property flushIntervalMs Events wait at most this long before they are sent (ms, 10 s); 0 sends them only when
  * [flushAt] wait, when the app leaves the screen, or on [ViaVeritas.flush].
  * @property flushAt Events are sent at once when this many wait (50).
- * @property timeoutMs A request gives up after this long (ms, 10 s), to connect and again to read.
+ * @property timeoutMs A request gives up after this long (ms, 10 s), its response's body included.
  * @property logger Where the SDK says what went wrong; [QuietLogger] (errors only, to standard error) by default.
  */
 public class ViaVeritasOptions(
@@ -69,9 +69,10 @@ public class ViaVeritasOptions(
  *
  * Make one per app and key, and hand it to each feature. Events are queued per route and sent in batches of at most 500:
  * every [ViaVeritasOptions.flushIntervalMs] (10 s), at once when [ViaVeritasOptions.flushAt] (50) wait, and when the app
- * leaves the screen. They are kept in storage (at most 1000 per route, none older than 7 days), so a closed app sends
- * them on its next start. A batch the network or the server failed is tried again later (1 s doubling to a minute, or as
- * the API's `Retry-After` says); one the API refuses is dropped.
+ * leaves the screen. They are kept in storage (at most 1000 events and 1 MB per route, none older than 7 days), so a
+ * closed app sends them on its next start; a full route drops the new event. A batch the network or the server failed is
+ * tried again later (1 s doubling to a minute, or as the API's `Retry-After` says); one the API refuses as malformed is
+ * split until the one event refused is dropped alone; one refused otherwise is dropped.
  *
  * It is safe to use from any thread. Only the constructor throws: after it, failures are logged and the SDK goes on with
  * what it holds.
@@ -144,19 +145,26 @@ public class ViaVeritas(key: String, options: ViaVeritasOptions = ViaVeritasOpti
             ?: runCatching { storage.get(DEVICE_KEY) }.getOrNull()?.takeIf { it.isNotEmpty() }
             ?: UUID.randomUUID().toString().also { runCatching { storage.set(DEVICE_KEY, it) } }
         queue = EventQueue(
-            send = { route, events -> request("POST", route, JsonObject(mapOf("events" to JsonArray(events)))) },
+            send = { route, body -> call("POST", route, body, null) },
             storage = storage,
             storageKey = storageKey("events"),
             flushAt = options.flushAt,
             maxQueued = 1_000,
             logger = logger,
+            scope = scope,
             onFull = { scope.launch { queue.flush() } },
         )
         unsubscribe.add(lifecycle.onBackground { scope.launch { queue.flush(force = true) } })
         timer = if (options.flushIntervalMs > 0) scope.launch {
             while (isActive) {
                 delay(options.flushIntervalMs)
-                queue.flush()
+                try {
+                    queue.flush()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    logger.error("sending the events failed: ${error.message}")
+                }
             }
         } else null
     }
@@ -244,13 +252,16 @@ public class ViaVeritas(key: String, options: ViaVeritasOptions = ViaVeritasOpti
      * @return The status, the parsed body (null for a `304` or an empty body) and the `ETag`.
      * @throws ViaVeritasException for any answer but a 2xx or a `304`, and for the network (status 0).
      */
-    public suspend fun request(method: String, path: String, body: JsonElement? = null, etag: String? = null): HttpResult {
+    public suspend fun request(method: String, path: String, body: JsonElement? = null, etag: String? = null): HttpResult =
+        call(method, path, body?.toString(), etag)
+
+    private suspend fun call(method: String, path: String, body: String?, etag: String?): HttpResult {
         val all = buildMap {
             putAll(headers)
             if (etag != null) put("If-None-Match", "\"$etag\"")
             if (body != null) put("Content-Type", "application/json")
         }
-        return send(transport, HttpRequest(method, "$baseUrl/${path.trimStart('/')}", all, body?.toString(), timeoutMs))
+        return send(transport, HttpRequest(method, "$baseUrl/${path.trimStart('/')}", all, body, timeoutMs))
     }
 
     /**
@@ -258,7 +269,8 @@ public class ViaVeritas(key: String, options: ViaVeritasOptions = ViaVeritasOpti
      * calls instead ([app.viaveritas.experiments.Experiments.track]).
      *
      * The event is stamped with the device's id, the user's id and the time, unless it carries its own. Nothing is queued
-     * after [shutdown] or [close].
+     * after [shutdown] or [close]. An event the API wouldn't take is dropped and logged: without a `device_id` of 1 to 255
+     * characters, that can't be written as JSON, or over 32 KB; a `user_id` that isn't 1 to 255 characters is left out.
      *
      * @param route Where the batch goes (`experiments/v1/events`).
      * @param event The event's fields, only those the route takes: the API refuses a batch with any other.
@@ -271,7 +283,12 @@ public class ViaVeritas(key: String, options: ViaVeritasOptions = ViaVeritasOpti
             put("timestamp", JsonPrimitive(Instant.now().toString()))
             putAll(event)
         }
-        queue.push(route, JsonObject(stamped))
+        val (checked, problem) = checkEvent(JsonObject(stamped))
+        if (checked == null) {
+            logger.warn("event dropped: $problem")
+            return
+        }
+        queue.push(route, checked)
     }
 
     /**

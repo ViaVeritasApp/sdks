@@ -66,10 +66,20 @@ public data class Evaluation(
  * @param ruleset The app's rules.
  * @param key The feature's key.
  * @param context The device's attributes, `device_id` among them.
- * @param chain The features already being evaluated, through prerequisites (a cycle fails); leave it out.
+ * @param known What this device was already given, by feature key, null while a feature is being worked out (one that
+ * asks for itself is never met); leave it out, or share one map across the features of one device.
  * @return How the feature is decided for the device.
  */
-public fun evaluateFeature(ruleset: Ruleset, key: String, context: Map<String, JsonElement>, chain: List<String> = emptyList()): Evaluation {
+public fun evaluateFeature(ruleset: Ruleset, key: String, context: Map<String, JsonElement>, known: MutableMap<String, Evaluation?> = HashMap()): Evaluation {
+    known[key]?.let { return it }
+
+    known[key] = null
+    val evaluation = evaluate(ruleset, key, context, known)
+    known[key] = evaluation
+    return evaluation
+}
+
+private fun evaluate(ruleset: Ruleset, key: String, context: Map<String, JsonElement>, known: MutableMap<String, Evaluation?>): Evaluation {
     val feature = ruleset.features[key] ?: return Evaluation(null, "unknown")
 
     val deviceId = (context["device_id"].scalar() as? Scalar.Text)?.value
@@ -78,8 +88,8 @@ public fun evaluateFeature(ruleset: Ruleset, key: String, context: Map<String, J
     if (!feature.enabled) return Evaluation(feature.default, "disabled")
 
     for (prerequisite in feature.prerequisites) {
-        val met = prerequisite.key !in chain &&
-            canonicalJson(evaluateFeature(ruleset, prerequisite.key, context, chain + key).value) == canonicalJson(prerequisite.value)
+        val met = !(known.containsKey(prerequisite.key) && known[prerequisite.key] == null) &&
+            canonicalJson(evaluateFeature(ruleset, prerequisite.key, context, known).value) == canonicalJson(prerequisite.value)
         if (!met) return Evaluation(feature.default, "prerequisite")
     }
 
@@ -143,5 +153,7 @@ public fun assignVariant(ruleset: Ruleset, experiment: Ruleset.Experiment, id: S
  * @param context The device's attributes, `device_id` among them.
  * @return Each feature's evaluation, by key.
  */
-public fun evaluateAll(ruleset: Ruleset, context: Map<String, JsonElement>): Map<String, Evaluation> =
-    ruleset.features.keys.associateWith { evaluateFeature(ruleset, it, context) }
+public fun evaluateAll(ruleset: Ruleset, context: Map<String, JsonElement>): Map<String, Evaluation> {
+    val known = HashMap<String, Evaluation?>()
+    return ruleset.features.keys.associateWith { evaluateFeature(ruleset, it, context, known) }
+}

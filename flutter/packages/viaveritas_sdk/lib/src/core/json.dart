@@ -21,13 +21,16 @@ String jsString(num number) {
   return '${mantissa}e${exponent.startsWith('-') || exponent.startsWith('+') ? exponent : '+$exponent'}';
 }
 
-final _decimal = RegExp(r'^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$');
+final _decimal = RegExp(r'^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$');
+const _maxNumberText = 1024;
 
 /// JavaScript's `Number(text)` for what rules compare: trimmed, hex, binary and octal read, an empty text 0, anything else NaN.
 /// Every text the engine reads as a number goes through it.
 ///
-/// Gives the number JavaScript would read from [text]: `' 17 '` is 17, `'0x10'` 16, `''` 0, `'abc'` NaN.
+/// Gives the number JavaScript would read from [text]: `' 17 '` is 17, `'0x10'` 16, `''` 0, `'abc'` NaN. Text longer than
+/// 1024 characters is NaN.
 double jsNumber(String text) {
+  if (text.length > _maxNumberText) return double.nan;
   final trimmed = text.trim();
   if (trimmed.isEmpty) return 0;
   if (trimmed == 'Infinity' || trimmed == '+Infinity') return double.infinity;

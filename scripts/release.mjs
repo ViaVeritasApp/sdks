@@ -10,7 +10,7 @@
 //
 // dev      -> x.y.z-dev.N   channel development (api-dev.)      tag vx.y.z-dev.N   npm tag dev
 // staging  -> x.y.z-rc.N    channel staging     (api-staging.)  tag vx.y.z-rc.N    npm tag next
-// main     -> x.y.z         channel production  (api.)          tag vx.y.z         npm tag latest
+// main     -> x.y.z         channel production  (api.)          tag vx.y.z         npm tag latest   (a tag vx.y.z pushed on main)
 
 import {readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
@@ -47,11 +47,13 @@ function version() {
     const ref = process.env.GITHUB_REF ?? '';
     const run = process.env.GITHUB_RUN_NUMBER ?? '0';
     const x = base();
+    const pushed = /^refs\/tags\/v(\d+\.\d+\.\d+)$/.exec(ref)?.[1];
+    if (pushed && pushed !== x) fail(`the tag says ${pushed} but VERSION says ${x}: tag a commit whose VERSION is ${pushed}`);
     const release =
         ref === 'refs/heads/dev' ? {version: `${x}-dev.${run}`, channel: 'development'}
         : ref === 'refs/heads/staging' ? {version: `${x}-rc.${run}`, channel: 'staging'}
-        : ref === 'refs/heads/main' ? {version: x, channel: 'production'}
-        : fail(`nothing is released from "${ref}": only dev, staging and main`);
+        : pushed ? {version: x, channel: 'production'}
+        : fail(`nothing is released from "${ref}": only dev, staging and a tag vx.y.z on main`);
     return {...release, tag: `v${release.version}`};
 }
 

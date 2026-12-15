@@ -1,6 +1,10 @@
-/// An attribute as its type reads it; nil when missing, empty, or not of that type.
+// The longest text a context takes: a value an app passes beyond it is absent here as on the API.
+private let maxText = 1024
+
+/// An attribute as its type reads it; nil when missing, empty, too long, or not of that type.
 func attributeValue(_ type: String?, _ raw: JSONValue?) -> JSONValue? {
     guard let raw, raw != .null, raw != .string("") else { return nil }
+    if case let .string(it) = raw, it.utf16.count > maxText { return nil }
     switch type {
     case "number":
         let value: Double
@@ -47,21 +51,39 @@ private func equals(_ type: String, _ actual: JSONValue, _ expected: JSONValue?)
 ///   - node: A condition, a segment test, or a group (`all`, `any`, `not`), as JSON; nil or `.null` matches everyone.
 ///   - context: The device's attributes.
 ///   - ruleset: The app's rules, for the attributes' types and the segments.
-///   - depth: How deep `node` sits; leave it out. Deeper than 8 levels matches no one.
-/// - Returns: Whether the device is in the audience.
-public func matches(_ node: JSONValue?, _ context: [String: JSONValue], _ ruleset: Ruleset, depth: Int = 0) -> Bool {
+/// - Returns: Whether the device is in the audience. A node deeper than 8 levels fails the whole condition.
+public func matches(_ node: JSONValue?, _ context: [String: JSONValue], _ ruleset: Ruleset) -> Bool {
+    match(node, context, ruleset, 0) == true
+}
+
+// nil: a node deeper than 8 levels, which fails the whole condition, so `not` and `nin_segment` can't turn it around.
+private func match(_ node: JSONValue?, _ context: [String: JSONValue], _ ruleset: Ruleset, _ depth: Int) -> Bool? {
     guard let node, node != .null else { return true }
-    if depth > 8 { return false }
+    if depth > 8 { return nil }
     guard let object = node.objectValue else { return false }
 
-    if let all = object["all"] { return (all.arrayValue ?? []).allSatisfy { matches($0, context, ruleset, depth: depth + 1) } }
-    if let any = object["any"] { return (any.arrayValue ?? []).contains { matches($0, context, ruleset, depth: depth + 1) } }
-    if let not = object["not"] { return !matches(not, context, ruleset, depth: depth + 1) }
+    if let all = object["all"] {
+        for it in all.arrayValue ?? [] {
+            let result = match(it, context, ruleset, depth + 1)
+            if result != true { return result }
+        }
+        return true
+    }
+    if let any = object["any"] {
+        for it in any.arrayValue ?? [] {
+            let result = match(it, context, ruleset, depth + 1)
+            if result != false { return result }
+        }
+        return false
+    }
+    if let not = object["not"] {
+        return match(not, context, ruleset, depth + 1).map { !$0 }
+    }
 
     let op = object["operator"]?.stringValue
     if let segmentId = object["segment_id"]?.stringValue {
-        guard let segment = ruleset.segments[segmentId] else { return false }
-        let inside = matches(segment, context, ruleset, depth: depth + 1)
+        guard let segment = ruleset.segments[segmentId], segment != .null else { return false }
+        guard let inside = match(segment, context, ruleset, depth + 1) else { return nil }
         return op == "in_segment" ? inside : !inside
     }
 

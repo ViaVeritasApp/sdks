@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -26,24 +27,49 @@ func WithAmount(amount float64) TrackOption {
 	}
 }
 
-// WithProperties gives a tracked event its properties: at most 50 (the first by name), each text, a number, yes or no,
-// or nil.
+// WithProperties gives a tracked event its properties: the first 50 by name that the API takes, each name 1 to 64
+// characters and each value text (up to 1024 characters), a finite number, yes or no, or nil; any other is left out.
 func WithProperties(properties map[string]any) TrackOption {
 	return func(event map[string]any) {
-		if len(properties) == 0 {
-			return
-		}
 		names := make([]string, 0, len(properties))
 		for name := range properties {
 			names = append(names, name)
 		}
 		sort.Strings(names)
 		kept := map[string]any{}
-		for _, name := range names[:min(50, len(names))] {
-			kept[name] = properties[name]
+		for _, name := range names {
+			if len(kept) == maxProperties {
+				break
+			}
+			if length := textLength(name); length == 0 || length > maxPropertyName {
+				continue
+			}
+			if value, ok := propertyValue(properties[name]); ok {
+				kept[name] = value
+			}
 		}
-		event["properties"] = kept
+		if len(kept) > 0 {
+			event["properties"] = kept
+		}
 	}
+}
+
+const (
+	maxProperties   = 50
+	maxPropertyName = 64
+)
+
+func propertyValue(value any) (any, bool) {
+	switch it := value.(type) {
+	case nil, bool:
+		return it, true
+	case string:
+		return it, textLength(it) <= maxText
+	}
+	if number, ok := toNumber(value); ok && !math.IsNaN(number) && !math.IsInf(number, 0) {
+		return number, true
+	}
+	return nil, false
 }
 
 func trackEvent(name string, options []TrackOption) (map[string]any, error) {
@@ -57,6 +83,8 @@ func trackEvent(name string, options []TrackOption) (map[string]any, error) {
 	return event, nil
 }
 
+var countryCode = regexp.MustCompile(`^[A-Za-z]{2}$`)
+
 // eventDevice is what an event says of the device: only the fields the API takes, each within its length.
 func eventDevice(attributes Attributes) map[string]any {
 	out := map[string]any{}
@@ -65,7 +93,7 @@ func eventDevice(attributes Attributes) map[string]any {
 			out[name] = text
 		}
 	}
-	if country, ok := attributes["country"].(string); ok && len(country) == 2 {
+	if country, ok := attributes["country"].(string); ok && countryCode.MatchString(country) {
 		out["country"] = strings.ToUpper(country)
 	}
 	return out

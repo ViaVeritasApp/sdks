@@ -64,16 +64,20 @@ public fun jsString(number: Double): String {
     return "${mantissa}e${if (exponent.startsWith("-")) exponent else "+$exponent"}"
 }
 
-private val DECIMAL = Regex("""^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$""")
+private val DECIMAL = Regex("""^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$""")
+
+private const val MAX_NUMBER_TEXT = 1024
 
 /**
  * JavaScript's `Number(text)` for what rules compare: trimmed, hex, binary and octal read, an empty text 0, anything
  * else NaN. Every text the engine reads as a number goes through it.
  *
  * @param text Any text.
- * @return The number JavaScript would read: `" 17 "` is 17, `"0x10"` 16, `""` 0, `"abc"` NaN.
+ * @return The number JavaScript would read: `" 17 "` is 17, `"0x10"` 16, `""` 0, `"abc"` NaN; NaN for text over 1024
+ * characters.
  */
 public fun jsNumber(text: String): Double {
+    if (text.length > MAX_NUMBER_TEXT) return Double.NaN
     val trimmed = text.trim()
     if (trimmed.isEmpty()) return 0.0
     if (trimmed == "Infinity" || trimmed == "+Infinity") return Double.POSITIVE_INFINITY
@@ -103,3 +107,8 @@ public fun canonicalJson(value: JsonElement?): String = when (value) {
         null -> "null"
     }
 }
+
+/** Whether JavaScript's `String.prototype.trim` removes [char]: what the API trims a `device_id` with. */
+internal fun isJsSpace(char: Char): Boolean =
+    char == '\t' || char == '\n' || char == '\u000B' || char == '\u000C' || char == '\r' || char == '\u2028' || char == '\u2029' ||
+        char == '\uFEFF' || Character.getType(char) == Character.SPACE_SEPARATOR.toInt()
