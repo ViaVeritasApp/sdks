@@ -6,19 +6,24 @@
 |---|---|---|---|---|
 | `dev` | `x.y.z-dev.N`, `vx.y.z-dev.N` | `dev` | `https://api-dev.viaveritas.app` | ViaVeritas's own development |
 | `staging` | `x.y.z-rc.N`, `vx.y.z-rc.N` | `next` | `https://api-staging.viaveritas.app` | Release candidates, tried against staging |
-| `main` | `x.y.z`, `vx.y.z` | `latest` | `https://api.viaveritas.app` | Everyone |
+| `main` (a tag `vx.y.z` pushed on it) | `x.y.z`, `vx.y.z` | `latest` | `https://api.viaveritas.app` | Everyone |
 
 `x.y.z` is the `VERSION` file; `N` is the run number of the release. **Every language moves in lockstep**: one tag
 releases JS, Kotlin, Swift, Dart and Go at once, with the same version. An app can always pass its own base URL.
 
 ## How a release happens
 
-1. **`release-tag.yml`** runs on every push to `dev` and `staging`, and by hand on `main` (Actions › Release tag › Run
-   workflow, branch `main`). It works out the version (`scripts/release.mjs version`), stamps it and its channel into
-   every language (`scripts/release.mjs stamp`: the JS packages, `kotlin/gradle.properties`, Swift's
-   `Environment.swift`, the Dart pubspec, `environment.dart` and CHANGELOG, Go's `version.go`), commits that on a detached
-   commit that belongs to no branch, tags it `v<version>` and `go/v<version>`, pushes both, and opens a GitHub release (a pre-release for `-dev` and `-rc`).
-   The branches never carry a stamp: in the tree every package is `0.0.0-local` on the production channel.
+1. **`release-tag.yml`** runs on every push to `dev` and `staging`, and when a tag `vx.y.z` is pushed. It works out the
+   version (`scripts/release.mjs version`), stamps it and its channel into every language (`scripts/release.mjs stamp`:
+   the JS packages, `kotlin/gradle.properties`, Swift's `Environment.swift`, the Dart pubspec, `environment.dart` and
+   CHANGELOG, Go's `version.go`), commits that on a detached commit that belongs to no branch, tags it `v<version>` and
+   `go/v<version>`, pushes both, and opens a GitHub release (a pre-release for `-dev` and `-rc`). The branches never
+   carry a stamp: in the tree every package is `0.0.0-local` on the production channel.
+   - **A pushed `vx.y.z`** must name a commit of `main` whose `VERSION` is `x.y.z`, or nothing is released. The run moves
+     that tag onto the stamped commit it makes (a child of the one tagged), so for the minute the run takes it still
+     names the unstamped commit, and a clone that fetched it then needs `git fetch --tags --force` to see it move.
+     Re-running the run after the tag has moved carries on from there (the GitHub release, the publishes) without
+     stamping again.
 2. **The tags are the Swift and the Go releases**: Swift Package Manager builds the tagged commit as it is, and so does
    Go from `go/v<version>` (its module is in `go/`, and Go reads a module's versions from tags named after its folder).
 3. **`release-tag.yml` then starts the other release workflows on the tag** (`gh workflow run … --ref v<version>`), each
@@ -29,8 +34,9 @@ releases JS, Kotlin, Swift, Dart and Go at once, with the same version. An app c
    else publishes nothing.
 
 **No token is stored anywhere.** The tag is pushed, and the others started, with the run's own `GITHUB_TOKEN`: a tag
-pushed with it starts no workflow by itself, but a `workflow_dispatch` it sends does. npm and pub.dev trust the run's
-OIDC token, whose ref is the tag.
+pushed with it starts no workflow by itself (moving `vx.y.z` doesn't start `release-tag.yml` again), but a
+`workflow_dispatch` it sends does. npm and pub.dev trust the run's OIDC token, whose ref is the tag. A tag ruleset that
+blocks updating `v*` tags must let GitHub Actions through, or the move is refused.
 
 A failed publish can be run again from the Actions tab (Re-run jobs, or Run workflow with the tag as its ref): the tag
 stays.
@@ -54,7 +60,9 @@ The minified files are in the npm package too (`dist/`), so jsDelivr and unpkg s
    Every push to `dev` releases `-dev.N`.
 2. Open a pull request `dev` → `staging` and merge it: an `-rc.N` follows. Try it against staging.
 3. Open a pull request `staging` → `main` and merge it. Nothing is released yet.
-4. Run "Release tag" on `main`: `v<VERSION>` is cut and published everywhere. It refuses a version already released.
+4. Tag the merge on `main` and push the tag: `git tag v<VERSION> origin/main && git push origin v<VERSION>`. The
+   release is cut and published everywhere. A tag that doesn't match `VERSION`, isn't on `main`, or names a version
+   already released releases nothing.
 5. On `dev`, bump `VERSION` to the next version.
 
 A fix to a release goes the same way with the patch bumped.

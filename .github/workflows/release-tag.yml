@@ -1,19 +1,21 @@
-# Cuts a release: a push to dev (x.y.z-dev.N) or staging (x.y.z-rc.N), or this workflow run by hand on main (x.y.z).
+# Cuts a release: a push to dev (x.y.z-dev.N) or staging (x.y.z-rc.N), or a tag vx.y.z pushed on a commit of main
+# (x.y.z, which must be that commit's VERSION).
 #
 # Every language is stamped with the version and its channel (the default API), committed on a detached commit that
-# belongs to no branch, and tagged vX: the branches never carry a stamp. The tag is the release: Swift Package Manager
-# reads it as it is, and Go reads go/vX, a second tag on the same commit (the module is in go/). Then release-js.yml,
-# release-kotlin.yml, release-dart.yml and release-go.yml are started on the tag, and each publishes what it holds and
-# attaches its files to the GitHub release.
+# belongs to no branch, and tagged vX: the branches never carry a stamp. A pushed vx.y.z is moved onto that commit. The
+# tag is the release: Swift Package Manager reads it as it is, and Go reads go/vX, a second tag on the same commit (the
+# module is in go/). Then release-js.yml, release-kotlin.yml, release-dart.yml and release-go.yml are started on the
+# tag, and each publishes what it holds and attaches its files to the GitHub release.
 #
 # No stored token: the run's own GITHUB_TOKEN pushes the tag and starts the others. A tag pushed with it starts no
-# workflow by itself, but a workflow_dispatch it sends does; on the tag's ref, so npm and pub.dev see a tag's run.
+# workflow by itself (so moving vx.y.z doesn't start this one again), but a workflow_dispatch it sends does; on the
+# tag's ref, so npm and pub.dev see a tag's run.
 name: Release tag
 
 on:
   push:
     branches: [dev, staging]
-  workflow_dispatch:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: write
@@ -35,29 +37,58 @@ jobs:
         id: release
         run: node scripts/release.mjs version >> "$GITHUB_OUTPUT"
 
+      # A branch's release must be new. A pushed tag must be on main, and is either still where it was pushed, or (when
+      # this run is re-run) already on the stamped commit made from it, which is then left as it is.
       - name: Not released already
+        id: state
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/${{ steps.release.outputs.tag }}" >/dev/null; then
-            echo "${{ steps.release.outputs.tag }} exists: bump VERSION to release again."
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "$TAG isn't on main: tag a commit of main."
+              exit 1
+            fi
+            if [ "$(git rev-parse "$TAG^{commit}")" != "$GITHUB_SHA" ]; then
+              if [ "$(git rev-parse "$TAG^{commit}^")" = "$GITHUB_SHA" ]; then
+                echo "$TAG is cut already: carrying on from the GitHub release."
+                echo "cut=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "$TAG has moved since it was pushed: nothing to release from this run."
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/go/$TAG" >/dev/null; then
+              echo "go/$TAG exists: $TAG was released already, so tag the next version."
+              exit 1
+            fi
+          elif git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "$TAG exists: bump VERSION to release again."
             exit 1
           fi
+          echo "cut=false" >> "$GITHUB_OUTPUT"
 
+      # A pushed tag is moved onto the stamped commit (the + on its refspec); a branch's tag is new.
       - name: Stamp, commit and tag
+        if: steps.state.outputs.cut != 'true'
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
           git config user.name "ViaVeritas releases"
           git config user.email "releases@viaveritas.app"
-          git checkout --detach
+          git checkout --detach "$GITHUB_SHA"
           node scripts/release.mjs stamp "${{ steps.release.outputs.version }}" "${{ steps.release.outputs.channel }}"
           git commit --all --message "Release ${{ steps.release.outputs.version }}"
-          git tag --annotate "${{ steps.release.outputs.tag }}" --message "Release ${{ steps.release.outputs.version }} (${{ steps.release.outputs.channel }})"
-          git tag --annotate "go/${{ steps.release.outputs.tag }}" --message "Release ${{ steps.release.outputs.version }} of the Go module"
-          git push origin "refs/tags/${{ steps.release.outputs.tag }}" "refs/tags/go/${{ steps.release.outputs.tag }}"
+          git tag --force --annotate "$TAG" --message "Release ${{ steps.release.outputs.version }} (${{ steps.release.outputs.channel }})"
+          git tag --annotate "go/$TAG" --message "Release ${{ steps.release.outputs.version }} of the Go module"
+          git push origin "${{ github.ref_type == 'tag' && '+' || '' }}refs/tags/$TAG" "refs/tags/go/$TAG"
 
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
-          gh release create "${{ steps.release.outputs.tag }}" --verify-tag --generate-notes \
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes \
             --title "${{ steps.release.outputs.version }}" \
             ${{ steps.release.outputs.channel != 'production' && '--prerelease' || '' }}
 
