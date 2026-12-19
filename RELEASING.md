@@ -2,11 +2,11 @@
 
 ## What each branch releases
 
-| Branch | Version and tag | npm tag | Default API | Who it's for |
+| Branch | Version and tag | npm tag | Default base URL | Who it's for |
 |---|---|---|---|---|
-| `dev` | `x.y.z-dev.N`, `vx.y.z-dev.N` | `dev` | `https://api-dev.viaveritas.app` | ViaVeritas's own development |
-| `staging` | `x.y.z-rc.N`, `vx.y.z-rc.N` | `next` | `https://api-staging.viaveritas.app` | Release candidates, tried against staging |
-| `main` (a tag `vx.y.z` pushed on it) | `x.y.z`, `vx.y.z` | `latest` | `https://api.viaveritas.app` | Everyone |
+| `dev` | `x.y.z-dev.N`, `vx.y.z-dev.N` | `dev` | `https://edge-dev.viaveritas.app` | ViaVeritas's own development |
+| `staging` | `x.y.z-rc.N`, `vx.y.z-rc.N` | `next` | `https://edge-staging.viaveritas.app` | Release candidates, tried against staging |
+| `main` (a tag `vx.y.z` pushed on it) | `x.y.z`, `vx.y.z` | `latest` | `https://edge.viaveritas.app` | Everyone |
 
 `x.y.z` is the `VERSION` file; `N` is the run number of the release. **Every language moves in lockstep**: one tag
 releases JS, Kotlin, Swift, Dart and Go at once, with the same version. An app can always pass its own base URL.

@@ -8,9 +8,9 @@
 //
 // The Go module is in go/, so Go reads its versions from tags go/vX (release-tag.yml pushes one beside vX).
 //
-// dev      -> x.y.z-dev.N   channel development (api-dev.)      tag vx.y.z-dev.N   npm tag dev
-// staging  -> x.y.z-rc.N    channel staging     (api-staging.)  tag vx.y.z-rc.N    npm tag next
-// main     -> x.y.z         channel production  (api.)          tag vx.y.z         npm tag latest   (a tag vx.y.z pushed on main)
+// dev      -> x.y.z-dev.N   channel development (edge-dev.)     tag vx.y.z-dev.N   npm tag dev
+// staging  -> x.y.z-rc.N    channel staging     (edge-staging.) tag vx.y.z-rc.N    npm tag next
+// main     -> x.y.z         channel production  (edge.)         tag vx.y.z         npm tag latest   (a tag vx.y.z pushed on main)
 
 import {readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
