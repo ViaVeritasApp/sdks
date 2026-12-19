@@ -44,7 +44,7 @@ await client.close();                    // sends what waits
 | Option | |
 |---|---|
 | `key` | A client key (`vvpk_…`) in an app or a page, a server key (`vvsk_…`) on a server |
-| `baseUrl` | The API; a release's default is `https://api.viaveritas.app` |
+| `baseUrl` | The host to call; a release's default is `https://edge.viaveritas.app` |
 | `deviceId` | The app's own device id; else a random one, kept |
 | `userId`, `attributes` | Who uses the device, and what describes it |
 | `storage` | `localStorage` in a browser, memory elsewhere; `asyncStorage(AsyncStorage)` for React Native |

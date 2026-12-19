@@ -10,8 +10,8 @@ import Foundation
 /// ``ViaVeritas/setAttributes(_:)``. Every attribute goes to the API with each evaluation; events carry only `platform`,
 /// `app_version`, `os_version`, `language` and `country`, never the app's own.
 public struct ViaVeritasOptions {
-    /// The API to call; nil for the channel this build was released on (``ViaVeritasEnvironment/defaultBaseURL``,
-    /// `https://api.viaveritas.app` for a release).
+    /// The host to call; nil for the channel this build was released on (``ViaVeritasEnvironment/defaultBaseURL``,
+    /// `https://edge.viaveritas.app` for a release).
     public var baseURL: String?
     /// The device's id, when the app has its own; nil for a random UUID made on the first start and kept in
     /// ``storage``, the same for every key on the device.
@@ -44,7 +44,7 @@ public struct ViaVeritasOptions {
     /// Makes the options; leave out what keeps its default.
     ///
     /// - Parameters:
-    ///   - baseURL: The API to call; nil for this build's channel's.
+    ///   - baseURL: The host to call; nil for this build's channel's.
     ///   - deviceId: The app's own id for the device; nil for a random one, kept.
     ///   - userId: Who uses the device, once known.
     ///   - attributes: What describes the device, beside what the SDK finds.

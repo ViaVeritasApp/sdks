@@ -35,7 +35,7 @@ flags.track('purchase', {amount: 24.9});
 ```
 
 Keys come from the app's Keys tab in the ViaVeritas portal (Experiments › Apps). A **client key** (`vvpk_…`) goes in apps
-and pages: the API answers only that device's values. A **server key** (`vvsk_…`) stays on servers: it downloads the rules
+and pages: the edge answers only that device's values. A **server key** (`vvsk_…`) stays on servers: it downloads the rules
 and evaluates locally (`LocalExperiments`). Each language's README has the rest.
 
 ## Layout
@@ -57,7 +57,7 @@ RELEASING.md          branches, versions, accounts, and how a release is cut
 ## Branches
 
 `dev`, `staging` and `main` match ViaVeritas's environments. A push to `dev` releases `x.y.z-dev.N` (talking to
-`api-dev.`), to `staging` `x.y.z-rc.N` (`api-staging.`), and a tag `vx.y.z` pushed on `main` the release (`api.`), in every
+`edge-dev.`), to `staging` `x.y.z-rc.N` (`edge-staging.`), and a tag `vx.y.z` pushed on `main` the release (`edge.`), in every
 language at once. See [RELEASING.md](RELEASING.md).
 
 ## Developing

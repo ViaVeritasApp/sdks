@@ -27,8 +27,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  * attribute goes to the API with each evaluation; events carry only `platform`, `app_version`, `os_version`, `language`
  * and `country`, never the app's own.
  *
- * @property baseUrl The API to call; null for the channel this build was released on
- * ([ViaVeritasEnvironment.DEFAULT_BASE_URL], `https://api.viaveritas.app` for a release).
+ * @property baseUrl The host to call; null for the channel this build was released on
+ * ([ViaVeritasEnvironment.DEFAULT_BASE_URL], `https://edge.viaveritas.app` for a release).
  * @property deviceId The device's id, when the app has its own; null for a random UUID made on the first start and kept
  * in [storage], the same for every key on the device.
  * @property userId Who uses the device, once known: what a rollout or an experiment by user counts. Change it later with

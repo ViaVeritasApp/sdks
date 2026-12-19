@@ -32,10 +32,10 @@ export interface ViaVeritasOptions {
      */
     key: string;
     /**
-     * The API to call.
+     * The host to call.
      *
      * @defaultValue {@link DEFAULT_BASE_URL}: the API of the channel this build was released on
-     * (`https://api.viaveritas.app` for a release).
+     * (`https://edge.viaveritas.app` for a release).
      */
     baseUrl?: string;
     /**

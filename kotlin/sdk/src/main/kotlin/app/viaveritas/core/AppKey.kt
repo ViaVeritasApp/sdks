@@ -52,13 +52,13 @@ public data class AppKey(val kind: Kind, val environment: Environment) {
     }
 }
 
-/** The API each channel's builds talk to unless told otherwise, and this build's channel and version. */
+/** The host each channel's builds talk to unless told otherwise, and this build's channel and version. */
 public object ViaVeritasEnvironment {
-    /** Each channel's API: `development` for `x.y.z-dev.N` builds, `staging` for `x.y.z-rc.N`, `production` for `x.y.z`. */
+    /** Each channel's host: `development` for `x.y.z-dev.N` builds, `staging` for `x.y.z-rc.N`, `production` for `x.y.z`. */
     public val BASE_URLS: Map<String, String> = mapOf(
-        "development" to "https://api-dev.viaveritas.app",
-        "staging" to "https://api-staging.viaveritas.app",
-        "production" to "https://api.viaveritas.app",
+        "development" to "https://edge-dev.viaveritas.app",
+        "staging" to "https://edge-staging.viaveritas.app",
+        "production" to "https://edge.viaveritas.app",
     )
 
     /** The channel this build was released on; `production` in the source tree. */

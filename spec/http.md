@@ -1,7 +1,8 @@
 # HTTP
 
-Base URL by environment: `https://api-dev.viaveritas.app`, `https://api-staging.viaveritas.app`,
-`https://api.viaveritas.app`. A build's default is its channel's (see `RELEASING.md`); an app may pass its own.
+The edge (experiments-edge) answers these routes, on hosts apart from the API's. Base URL by environment:
+`https://edge-dev.viaveritas.app`, `https://edge-staging.viaveritas.app`, `https://edge.viaveritas.app`. A build's default
+is its channel's (see `RELEASING.md`); an app may pass its own.
 
 ## Keys
 
@@ -25,14 +26,14 @@ Every request also sends `x-viaveritas-sdk: <language>/<version>` (`js/0.1.0`, `
 
 ## `POST experiments/v1/evaluate` (any key)
 
-The values of every feature for one device, evaluated by the API. A client key's way: the rules never reach the device.
+The values of every feature for one device, evaluated by the edge. A client key's way: the rules never reach the device.
 
 ```json
 {"context": {"device_id": "3f0c…", "user_id": "u-42", "platform": "android", "app_version": "2.3.0", "plan": "pro"}}
 ```
 
 `context` holds at most 100 attributes, each name 1–64 characters, each value text (≤ 1024), a number, yes or no, or
-null. `device_id` (1–255) is required. For a client key, the API fills `platform` from the key and `country` from the
+null. `device_id` (1–255) is required. For a client key, the edge fills `platform` from the key and `country` from the
 caller's address when the context leaves them out.
 
 `200`:

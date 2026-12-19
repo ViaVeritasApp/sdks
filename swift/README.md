@@ -7,14 +7,14 @@ In Xcode: File › Add Package Dependencies…, paste `https://github.com/ViaVer
 Version", and add the `ViaVeritasSDK` library to the app's target. In a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/ViaVeritasApp/sdks", from: "0.1.0"),
+.package(url: "https://github.com/ViaVeritasApp/sdks", from: "0.2.0"),
 // a target's dependencies:
 .product(name: "ViaVeritasSDK", package: "sdks"),
 ```
 
 The repository's tags are the releases: there is no registry to publish to, and nothing to sign in to.
 
-Pre-releases are tags too: `exact: "0.1.0-rc.7"` (talking to `api-staging.`), `exact: "0.1.0-dev.42"` (`api-dev.`).
+Pre-releases are tags too: `exact: "0.2.0-rc.7"` (talking to `edge-staging.`), `exact: "0.2.0-dev.42"` (`edge-dev.`).
 
 ## In an app (client key)
 
