@@ -18,10 +18,10 @@ dependencies:
       url: https://github.com/ViaVeritasApp/sdks
       path: flutter/packages/viaveritas_sdk
       tag_pattern: v{{version}}
-    version: ^0.1.0
+    version: ^0.2.0
 ```
 
-(`tag_pattern` needs the app's pubspec to require Dart 3.9 or later, `sdk: ^3.9.0`; before it, `ref: v0.1.0` names
+(`tag_pattern` needs the app's pubspec to require Dart 3.9 or later, `sdk: ^3.9.0`; before it, `ref: v0.2.0` names
 one tag.)
 
 ## The client

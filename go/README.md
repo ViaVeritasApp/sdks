@@ -13,8 +13,8 @@ import "github.com/ViaVeritasApp/sdks/go/viaveritas"
 ```
 
 Releases are the repository's tags `go/vX.Y.Z`, beside the `vX.Y.Z` of every other language: there is no registry and
-nothing to sign in to. Pre-releases are tags too: `@v0.1.0-rc.7` (talking to `api-staging.`), `@v0.1.0-dev.42`
-(`api-dev.`); `@latest` never picks one.
+nothing to sign in to. Pre-releases are tags too: `@v0.2.0-rc.7` (talking to `edge-staging.`), `@v0.2.0-dev.42`
+(`edge-dev.`); `@latest` never picks one.
 
 ## On a server (server key)
 
@@ -79,7 +79,7 @@ Values are read again every 5 minutes, when the user or the attributes change (`
 
 | Option | |
 |---|---|
-| `BaseURL` | The API; a release's default is `https://api.viaveritas.app` |
+| `BaseURL` | The host to call; a release's default is `https://edge.viaveritas.app` |
 | `DeviceID` | The app's own device id; else a random one, kept in `Storage` |
 | `UserID`, `Attributes` | Who uses the device, and what describes it |
 | `Storage` | `MemoryStorage()` unless given; `FileStorage(path)` for a tool or an app |

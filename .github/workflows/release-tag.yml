@@ -1,7 +1,7 @@
 # Cuts a release: a push to dev (x.y.z-dev.N) or staging (x.y.z-rc.N), or a tag vx.y.z pushed on a commit of main
 # (x.y.z, which must be that commit's VERSION).
 #
-# Every language is stamped with the version and its channel (the default API), committed on a detached commit that
+# Every language is stamped with the version and its channel (the default host), committed on a detached commit that
 # belongs to no branch, and tagged vX: the branches never carry a stamp. A pushed vx.y.z is moved onto that commit. The
 # tag is the release: Swift Package Manager reads it as it is, and Go reads go/vX, a second tag on the same commit (the
 # module is in go/). Then release-js.yml, release-kotlin.yml, release-dart.yml and release-go.yml are started on the

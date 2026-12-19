@@ -25,7 +25,7 @@ package). An app installs one package and imports from one place.
   `Retry-After` (at most an hour). A batch refused as malformed (400, 413) is split in halves and sent again at once,
   until the one event refused alone is dropped, so one bad event never costs the others. A batch the server fails three
   times running (5xx) is split the same way, and the one event a split leaves is dropped only once other events got
-  through since the split began (the API is up); otherwise, and always for an event that was alone in its route, it
+  through since the split began (the edge is up); otherwise, and always for an event that was alone in its route, it
   waits like the rest. Any other refusal (401, 403…) drops the batch.
 - **Close** sends what waits and stops the timers.
 - Nothing throws into the app after init: failures are logged (errors only, unless the app passes a logger).

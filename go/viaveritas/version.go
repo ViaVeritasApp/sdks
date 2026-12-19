@@ -10,11 +10,11 @@ const SDKVersion = "0.0.0-local"
 // "production" (x.y.z, and the source tree).
 const Channel = "production"
 
-// BaseURLs is the API each channel's builds talk to unless told otherwise.
+// BaseURLs is the host each channel's builds talk to unless told otherwise.
 var BaseURLs = map[string]string{
-	"development": "https://api-dev.viaveritas.app",
-	"staging":     "https://api-staging.viaveritas.app",
-	"production":  "https://api.viaveritas.app",
+	"development": "https://edge-dev.viaveritas.app",
+	"staging":     "https://edge-staging.viaveritas.app",
+	"production":  "https://edge.viaveritas.app",
 }
 
 // DefaultBaseURL is the API a client calls unless given [Options.BaseURL]: its channel's.

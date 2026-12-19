@@ -1,8 +1,10 @@
-/** The API each channel's builds talk to unless told otherwise: a `dev` build `api-dev.`, an `rc` build `api-staging.`. */
+/**
+ * The host each channel's builds talk to unless told otherwise: a `dev` build `edge-dev.`, an `rc` build `edge-staging.`.
+ */
 export const BASE_URLS = {
-    development: 'https://api-dev.viaveritas.app',
-    staging: 'https://api-staging.viaveritas.app',
-    production: 'https://api.viaveritas.app',
+    development: 'https://edge-dev.viaveritas.app',
+    staging: 'https://edge-staging.viaveritas.app',
+    production: 'https://edge.viaveritas.app',
 } as const;
 
 /** A release channel: `development` (`x.y.z-dev.N` builds), `staging` (`x.y.z-rc.N`) or `production` (`x.y.z`). */

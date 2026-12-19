@@ -48,7 +48,7 @@ class ViaVeritas {
   ///   `vvpk_test_…`) goes in apps and is public; a server key (`vvsk_live_…`, `vvsk_test_…`) stays on servers and is
   ///   secret. A `live` key serves one of the app's production environments, a `test` key a development one.
   /// - `baseUrl`: the API to call; null for the channel this build was released on (`defaultBaseUrl`,
-  ///   `https://api.viaveritas.app` for a release).
+  ///   `https://edge.viaveritas.app` for a release).
   /// - `deviceId`: the app's own id for the device; null for a random UUID made on the first start and kept in
   ///   [storage], the same for every key on the device.
   /// - `userId`: who uses the device, once known: what a rollout or an experiment by user counts. Change it later with
