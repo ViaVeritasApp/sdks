@@ -12,7 +12,7 @@ export type TChannel = keyof typeof BASE_URLS;
 
 // Stamped by scripts/release.mjs at release: the branch the build came from.
 /** The channel this build was released on; `production` in the source tree. */
-export const CHANNEL: TChannel = 'production';
+export const CHANNEL: TChannel = 'development';
 
 /** The API a client calls unless given {@link ViaVeritasOptions.baseUrl}: its channel's. */
 export const DEFAULT_BASE_URL: string = BASE_URLS[CHANNEL];
