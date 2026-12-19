@@ -11,7 +11,7 @@ const baseUrls = {
 const channel = 'production';
 
 /// This SDK's version, sent with every request as `x-viaveritas-sdk: dart/<version>`; `0.0.0-local` in the source tree.
-const sdkVersion = '0.0.0-local';
+const sdkVersion = '0.2.0';
 
 /// The API a client calls unless given its own `baseUrl`: its channel's.
 String get defaultBaseUrl => baseUrls[channel]!;
